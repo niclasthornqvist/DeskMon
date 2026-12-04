@@ -549,9 +549,9 @@ public partial class MainWindow : Window
     /// Opens a new sensor hub on the driver there now and puts it in place of
     /// the old one, as at startup: off the UI thread, since opening the
     /// library loads a driver and walks the hardware. The old one is closed
-    /// after the swap, also off the UI thread - its Dispose waits for a read
-    /// still in flight. A tick reading the old one meanwhile gets one reading
-    /// without temperatures, which is all that costs.
+    /// first, also off the UI thread - its Dispose waits for a read still in
+    /// flight. Ticks meanwhile read the closed hub and get readings without
+    /// temperatures, which is all that costs.
     /// </summary>
     private async Task ReopenSensorsAsync()
     {
@@ -561,6 +561,13 @@ public partial class MainWindow : Window
         _reopening = true;
         try
         {
+            // Closed before the new one opens, never after: the library keeps
+            // its CPU access and NVIDIA's NVML in statics that every open copy
+            // shares, and closing a copy shuts those down for all of them.
+            // Closed after the swap, it took the new hub's readings with it -
+            // CPU and GPU both n/a for good after a driver update (2026-11-25).
+            await Task.Run(old.Dispose);
+
             var fresh = await Task.Run(() => new SensorHub(_settings.PreferredGpu, _settings.SensorIntervalMs));
             if (_closed)
             {
@@ -580,12 +587,11 @@ public partial class MainWindow : Window
                 UpdateTooltip();
             }
 
-            await Task.Run(old.Dispose);
             App.Log("graphics driver", $"Sensors opened again on the new driver ({fresh.GpuName ?? "no graphics card found"}).");
         }
         catch (Exception ex)
         {
-            // The old hub stays, paused: better n/a on the GPU than reading a
+            // The old hub stays in place, closed: n/a rather than reading a
             // driver that may be gone. The next adapter change tries again.
             App.Log("opening the sensors again", ex);
         }

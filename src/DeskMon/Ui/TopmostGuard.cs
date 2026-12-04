@@ -133,13 +133,25 @@ internal sealed class TopmostGuard
     /// notepad still brings it in front of the widget. Cheap: the windows
     /// above a topmost one are only the few other topmost ones.
     /// </summary>
-    public void KeepAbove()
+    /// <param name="neverYieldTo">
+    /// A window whose process is never given way to - the game, for the FPS
+    /// overlay. A topmost fullscreen game brings itself forward again and
+    /// again, so the overlay reached the fifth raise within seconds and then
+    /// sat under the game for a whole minute: the figure "disappeared" while
+    /// playing. Being above the game is the overlay's whole purpose, so the
+    /// back-off that suits a picture-in-picture video must not apply to it.
+    /// </param>
+    public void KeepAbove(IntPtr neverYieldTo = default)
     {
         if (_handle == IntPtr.Zero || !_window.Topmost || !_window.IsVisible
             || !GetWindowRect(_handle, out var mine))
             return;
 
         int ownPid = Environment.ProcessId;
+
+        uint yieldExempt = 0;
+        if (neverYieldTo != IntPtr.Zero)
+            GetWindowThreadProcessId(neverYieldTo, out yieldExempt);
 
         // Capped: the z-order can change during the walk, and Microsoft warns
         // a GetWindow loop can then go round for ever - here on the UI thread.
@@ -164,7 +176,9 @@ internal sealed class TopmostGuard
                 || theirs.Bottom <= mine.Top || theirs.Top >= mine.Bottom)
                 continue;   // somewhere else on the screen
 
-            if (!MayRaisePast(above))
+            // The exempt process skips MayRaisePast entirely, so it neither
+            // yields nor counts towards yielding to something else.
+            if ((yieldExempt == 0 || pid != yieldExempt) && !MayRaisePast(above))
                 return;   // giving way to it for now - see MayRaisePast
 
             SetWindowPos(_handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

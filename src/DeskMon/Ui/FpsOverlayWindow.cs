@@ -40,13 +40,6 @@ public sealed class FpsOverlayWindow : Window
     private readonly UiTheme _theme;
     private readonly TopmostGuard _topmost;
 
-    /// <summary>
-    /// The FPS row's own thresholds, so the figure turns amber and red at the
-    /// same rates as the row on the widget. Null if the row was taken out of
-    /// MetricRegistry - the figure then just stays green.
-    /// </summary>
-    private readonly Metric? _fpsMetric = FindFpsMetric();
-
     private readonly Figure _figure = new();
 
     private IntPtr _handle;
@@ -172,13 +165,14 @@ public sealed class FpsOverlayWindow : Window
             _topmost.Check();
 
         // A borderless game is often topmost itself, and brought forward after
-        // the overlay it covers it - the figure is no use under the game.
-        _topmost.KeepAbove();
+        // the overlay it covers it - the figure is no use under the game. The
+        // game is passed so the guard never backs off from it - see KeepAbove.
+        _topmost.KeepAbove(gameWindow);
     }
 
     /// <summary>
-    /// The figure, coloured like the FPS row: green, amber below its Warn, red
-    /// below its Crit. A dash while there is no reading yet.
+    /// The figure, always in the theme's normal colour - see <see cref="BrushFor"/>.
+    /// A dash while there is no reading yet.
     /// </summary>
     public void SetFps(double? fps)
     {
@@ -187,7 +181,9 @@ public sealed class FpsOverlayWindow : Window
 
         _fps = fps;
 
-        string text = fps is double shown ? shown.ToString("0", CultureInfo.InvariantCulture) : "–";
+        // One decimal, asked for so small changes show (59.4 vs 60.0). Invariant
+        // culture keeps it a dot rather than a Swedish comma, to match the "FPS".
+        string text = fps is double shown ? shown.ToString("0.0", CultureInfo.InvariantCulture) : "–";
         var brush = BrushFor(fps);
 
         if (text == _drawnText && ReferenceEquals(brush, _drawnBrush))
@@ -306,34 +302,13 @@ public sealed class FpsOverlayWindow : Window
                      0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
+    /// <summary>
+    /// One colour whatever the rate. It used to turn amber and red with the
+    /// FPS row's thresholds, but over a game the shifting colour was more
+    /// distracting than useful, and the amber was hard to read on light HUDs.
+    /// </summary>
     private Brush BrushFor(double? fps)
-    {
-        if (fps is not double value)
-            return _theme.Unavailable;
-
-        if (_fpsMetric is not { } metric)
-            return _theme.Normal;
-
-        return metric.Exceeds(value, metric.Crit) ? _theme.Crit
-             : metric.Exceeds(value, metric.Warn) ? _theme.Warn
-             : _theme.Normal;
-    }
-
-    /// <summary>The FPS row of the game section, by its label.</summary>
-    private static Metric? FindFpsMetric()
-    {
-        foreach (var section in MetricRegistry.Sections)
-        {
-            if (!section.OnlyWhileGaming)
-                continue;
-
-            foreach (var metric in section.Metrics)
-                if (string.Equals(metric.Label, "FPS", StringComparison.OrdinalIgnoreCase))
-                    return metric;
-        }
-
-        return null;
-    }
+        => fps is double ? _theme.Normal : _theme.Unavailable;
 
     /// <summary>The font asked for last and what it gave, as every changed reading asks.</summary>
     private static (string Name, FontFamily Family)? _font;
@@ -364,8 +339,12 @@ public sealed class FpsOverlayWindow : Window
     /// </summary>
     private sealed class Figure : FrameworkElement
     {
-        /// <summary>Dark enough to lift the digits off a bright scene, light enough not to read as a box.</summary>
-        private static readonly Brush OutlineBrush = Frozen(Color.FromArgb(0xB0, 0, 0, 0));
+        /// <summary>
+        /// Solid black: the window's opacity setting already thins it, and the
+        /// old 70 % black under a 0.7 window was barely half dark - the digits
+        /// blurred into light HUD text behind them.
+        /// </summary>
+        private static readonly Brush OutlineBrush = Frozen(Color.FromArgb(0xFF, 0, 0, 0));
 
         private Geometry? _value;
         private Geometry? _unit;
@@ -418,7 +397,9 @@ public sealed class FpsOverlayWindow : Window
             _unitBrush = unitBrush;
 
             // Outside the shapes only - see OnRender - so half of it shows.
-            double thickness = Math.Max(2, size / 12);
+            // Thicker than before (size / 12) so the outline still separates the
+            // digits from busy text behind them at the default 36 px.
+            double thickness = Math.Max(3, size / 8);
             _outline = new Pen(OutlineBrush, thickness) { LineJoin = PenLineJoin.Round };
             _outline.Freeze();
 

@@ -31,6 +31,12 @@ public static class Changelog
 
     public static readonly Release[] Releases =
     {
+        new("1.80.0", "2026-12-04",
+            "Fixes: temperatures come back after a graphics driver update - opening the sensors again closed the old copy last, which shut the new one's CPU and NVIDIA readings down too, leaving both n/a until a restart",
+            "The big in-game FPS figure shows one decimal, like 60.0",
+            "Fixes: FPS no longer flashes \"–\" for a moment in the middle of play when the frame data arrives in a late burst",
+            "Fixes: the big in-game FPS figure keeps one colour instead of turning amber and red, and has a solid, thicker outline so it reads over light HUD text",
+            "Fixes: the big in-game FPS figure no longer vanishes for a minute at a time in fullscreen games that keep bringing themselves to the front"),
         new("1.79.2", "2026-11-24",
             "Fixes: the widget no longer rebuilds every row every 10 s while the thermal throttling flag shows, side by side - the flag's margin read as a squeezed row",
             "Fixes: leaving a fast menu for play under about 110 fps no longer adds about 150 \"stutters\" - frames are judged against the last few frames too, not only the last two seconds",

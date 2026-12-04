@@ -401,7 +401,13 @@ public sealed class FpsMonitor : IDisposable
         SwapChain? busiest = null;
         foreach (var chain in _chains.Values)
         {
-            if (now - chain.LastFrameAt > LiveWithin)
+            // Measured from the newest frame of any chain, not from now:
+            // PresentMon's output arrives in bursts, and a gap of just over a
+            // second between two of them made every chain look dead at once -
+            // the overlay flashed "– FPS" in the middle of play. A chain that
+            // has really stopped still falls behind the live one, and a
+            // stopped game as a whole is caught by StaleAfter above.
+            if (_lastFrameAt - chain.LastFrameAt > LiveWithin)
                 continue;
 
             // Ties on Count broken by Seen: Count stops at the buffer's 3600,
