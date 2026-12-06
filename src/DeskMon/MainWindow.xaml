@@ -30,6 +30,152 @@
             <!-- ToolIcon, the drawn toolbar icons, is in Ui/PanelStyles.xaml:
                  the session history's buttons use the same ones. -->
 
+            <!-- The widget's own toolbar buttons (HW, LOG, ...): ToolToggle and
+                 ToolButton dressed as glassy keys, so they read as buttons
+                 before the mouse finds them - flat, they looked like labels.
+                 Here rather than in PanelStyles so the other windows' action
+                 rows keep their flat look.
+
+                 Layers, back to front: a faint fill and outline; a sheen over
+                 the top that fades out downwards, which is what makes it look
+                 raised rather than a box drawn round text; then the label.
+
+                 Pressed, the key sinks: it shrinks a little, its fill darkens
+                 and the sheen goes, so a click is felt at once - the window it
+                 opens can take a moment, and until now nothing showed the
+                 click had landed. Snapped rather than animated, so nothing
+                 runs on its own over a game.
+
+                 The 3 px between buttons is inside each one, a transparent
+                 strip, not a margin: a gap belonging to the panel let its
+                 "Drag to move" tooltip take over between buttons (see
+                 ToolToggle). The sheen is not hit-testable, so the button
+                 under it still gets the mouse. -->
+            <LinearGradientBrush x:Key="WidgetToolSheenMask" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#FFFFFFFF" Offset="0" />
+                <GradientStop Color="#00FFFFFF" Offset="0.6" />
+            </LinearGradientBrush>
+
+            <ControlTemplate x:Key="WidgetToolToggleChrome" TargetType="ToggleButton">
+                <Border Background="Transparent" Padding="0,0,3,0">
+                    <Grid x:Name="Body" RenderTransformOrigin="0.5,0.5">
+                        <Border x:Name="Back" Background="{DynamicResource Theme.Ov.0F}"
+                                BorderBrush="{DynamicResource Theme.Ov.26}" BorderThickness="1"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}" />
+                        <Border x:Name="Sheen" Margin="1" IsHitTestVisible="False"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}"
+                                Background="{DynamicResource Theme.Ov.1A}"
+                                OpacityMask="{StaticResource WidgetToolSheenMask}" />
+                        <Border BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Grid>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.26}" />
+                        <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource Theme.Ov.40}" />
+                        <Setter Property="Foreground" Value="{DynamicResource Theme.Text}" />
+                    </Trigger>
+                    <!-- After hover, so an open window's button stays lit under the mouse. -->
+                    <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Accent.40}" />
+                        <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource Theme.Accent.80}" />
+                        <Setter Property="Foreground" Value="{DynamicResource Theme.Text}" />
+                    </Trigger>
+                    <!-- Last, so it wins over hover and lit while the button is held. -->
+                    <Trigger Property="IsPressed" Value="True">
+                        <Setter TargetName="Body" Property="RenderTransform">
+                            <Setter.Value>
+                                <ScaleTransform ScaleX="0.93" ScaleY="0.93" />
+                            </Setter.Value>
+                        </Setter>
+                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.0A}" />
+                        <Setter TargetName="Sheen" Property="Opacity" Value="0" />
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+
+            <!-- The same for BUILD, a plain Button: its own copy, since a
+                 Button template can't trigger on IsChecked. -->
+            <ControlTemplate x:Key="WidgetToolButtonChrome" TargetType="Button">
+                <Border Background="Transparent" Padding="0,0,3,0">
+                    <Grid x:Name="Body" RenderTransformOrigin="0.5,0.5">
+                        <Border x:Name="Back" Background="{DynamicResource Theme.Ov.0F}"
+                                BorderBrush="{DynamicResource Theme.Ov.26}" BorderThickness="1"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}" />
+                        <Border x:Name="Sheen" Margin="1" IsHitTestVisible="False"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}"
+                                Background="{DynamicResource Theme.Ov.1A}"
+                                OpacityMask="{StaticResource WidgetToolSheenMask}" />
+                        <Border BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Grid>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.26}" />
+                        <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource Theme.Ov.40}" />
+                        <Setter Property="Foreground" Value="{DynamicResource Theme.Text}" />
+                    </Trigger>
+                    <Trigger Property="IsPressed" Value="True">
+                        <Setter TargetName="Body" Property="RenderTransform">
+                            <Setter.Value>
+                                <ScaleTransform ScaleX="0.93" ScaleY="0.93" />
+                            </Setter.Value>
+                        </Setter>
+                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.0A}" />
+                        <Setter TargetName="Sheen" Property="Opacity" Value="0" />
+                    </Trigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter TargetName="Back" Property="Opacity" Value="0.4" />
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+
+            <Style x:Key="WidgetToolToggle" TargetType="ToggleButton" BasedOn="{StaticResource ToolToggle}">
+                <Setter Property="Template" Value="{StaticResource WidgetToolToggleChrome}" />
+            </Style>
+
+            <!-- The toolbar icons a little bolder than ToolIcon's 1 px: on the
+                 keys' fill, in the unlit grey and with the widget faded, the
+                 thin strokes all but disappeared. Brighter rather than in the
+                 label's dim grey for the same reason - the label is larger and
+                 still reads, the icon's few pixels did not. Hover and lit still
+                 change the label, so the states stay visible. -->
+            <!-- Since the duotone shading: a 14 x 14 grid drawn 1:1, with 1 px
+                 lines on half pixels, so every straight edge sits on a whole
+                 pixel. The 1.4 px stroke on the 11 grid put both edges between
+                 pixels and the icons looked blurry; the shaded body now gives
+                 them the weight the thicker line was there for. -->
+            <Style x:Key="WidgetToolIcon" TargetType="Path" BasedOn="{StaticResource ToolIcon}">
+                <Setter Property="StrokeThickness" Value="1" />
+                <Setter Property="Width" Value="14" />
+                <Setter Property="Height" Value="14" />
+                <Setter Property="Stroke" Value="{DynamicResource Theme.Text}" />
+            </Style>
+
+            <!-- The duotone layers under a toolbar icon's outline, as on the
+                 section icons: the body faintly in the accent gradient, the
+                 details solid in it. Same box and margin as the outline so the
+                 three line up when stacked in one Grid cell. No stroke - the
+                 outline on top draws the edges. The brush is set by the window
+                 with the theme; see Toolbar.IconFill in MainWindow.xaml.cs. -->
+            <Style x:Key="WidgetToolShade" TargetType="Path" BasedOn="{StaticResource WidgetToolIcon}">
+                <Setter Property="Stroke" Value="{x:Null}" />
+                <Setter Property="Fill" Value="{DynamicResource Toolbar.IconFill}" />
+                <Setter Property="Opacity" Value="0.35" />
+            </Style>
+            <Style x:Key="WidgetToolFill" TargetType="Path" BasedOn="{StaticResource WidgetToolShade}">
+                <Setter Property="Opacity" Value="1" />
+            </Style>
+
+            <Style x:Key="WidgetToolButton" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+                <Setter Property="Margin" Value="0" />
+                <Setter Property="Template" Value="{StaticResource WidgetToolButtonChrome}" />
+            </Style>
+
             <!-- The hover highlight behind a row: a faint rounded strip, the
                  toolbar's hover colour at about half strength so a row under
                  the mouse lifts without competing with its own readings.
@@ -105,10 +251,11 @@
                  Reset peaks is deliberately not here, only on the menus: one
                  stray click on a button would wipe the peaks for good.
 
-                 Pulled left by exactly the button's own padding, so what lines
-                 up with the section titles below is the label text. Aligning
-                 the button edges instead would leave "HW" looking indented. -->
-            <Grid DockPanel.Dock="Top" Margin="-5,-2,0,3">
+                 Not pulled left any more: the buttons now show an outline (see
+                 WidgetToolToggle), and a box poking out past the section
+                 titles below looked misplaced, where the label text lining up
+                 with them was only right while the buttons were flat. -->
+            <Grid DockPanel.Dock="Top" Margin="0,-2,0,3">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -117,15 +264,22 @@
                 <StackPanel Grid.Column="0" Orientation="Horizontal"
                             HorizontalAlignment="Left">
 
-                <!-- A chip: body with two pins above and below. -->
-                <ToggleButton x:Name="ToolHardware" Style="{StaticResource ToolToggle}"
+                <!-- A chip: body with two pins on every side, the body shaded
+                     and the die in its middle solid.
+                     Each icon below is three stacked layers - shade, fill,
+                     outline - see WidgetToolShade. -->
+                <ToggleButton x:Name="ToolHardware" Style="{StaticResource WidgetToolToggle}"
                               ToolTip="Hardware info&#x0a;What the PC is made of, with checks for updates and for settings that hold games back."
                               Click="ToolHardware_Click">
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource ToolIcon}"
-                              Data="M1.5,2.5 H8.5 V7.5 H1.5 Z
-                                    M3.5,0.5 V2.5 M6.5,0.5 V2.5
-                                    M3.5,7.5 V9.5 M6.5,7.5 V9.5" />
+                        <Grid>
+                            <Path Style="{StaticResource WidgetToolShade}" Data="M3.5,3.5 H10.5 V10.5 H3.5 Z" />
+                            <Path Style="{StaticResource WidgetToolFill}" Data="M5,5 H9 V9 H5 Z" />
+                            <Path Style="{StaticResource WidgetToolIcon}"
+                                  Data="M3.5,3.5 H10.5 V10.5 H3.5 Z
+                                        M5.5,1 V3.5 M8.5,1 V3.5 M5.5,10.5 V13 M8.5,10.5 V13
+                                        M1,5.5 H3.5 M1,8.5 H3.5 M10.5,5.5 H13 M10.5,8.5 H13" />
+                        </Grid>
                         <TextBlock Text="HW" />
                     </StackPanel>
                 </ToggleButton>
@@ -134,26 +288,38 @@
                      This slot was VER: the version number at the right of
                      this row now opens that window itself, and the history
                      is the window worth a button. -->
-                <ToggleButton x:Name="ToolSessions" Style="{StaticResource ToolToggle}"
+                <ToggleButton x:Name="ToolSessions" Style="{StaticResource WidgetToolToggle}"
                               ToolTip="Session history&#x0a;Every game session DeskMon has recorded, with scores, charts and a play calendar."
                               Click="ToolSessions_Click">
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource ToolIcon}"
-                              Data="M0.5,5 A4.5,4.5 0 1 1 9.5,5 A4.5,4.5 0 1 1 0.5,5
-                                    M5,2.5 V5 H7" />
+                        <!-- The face shaded, hour ticks, the hub solid. -->
+                        <Grid>
+                            <Path Style="{StaticResource WidgetToolShade}" Data="M1.5,7.5 A6,6 0 1 1 13.5,7.5 A6,6 0 1 1 1.5,7.5 Z" />
+                            <Path Style="{StaticResource WidgetToolFill}" Data="M6.3,7.5 A1.2,1.2 0 1 1 8.7,7.5 A1.2,1.2 0 1 1 6.3,7.5 Z" />
+                            <Path Style="{StaticResource WidgetToolIcon}"
+                                  Data="M1.5,7.5 A6,6 0 1 1 13.5,7.5 A6,6 0 1 1 1.5,7.5
+                                        M7.5,4 V7.5 H10.5
+                                        M7.5,2 V3 M13,7.5 H12 M7.5,13 V12 M2,7.5 H3" />
+                        </Grid>
                         <TextBlock Text="LOG" />
                     </StackPanel>
                 </ToggleButton>
 
                 <!-- A page with its corner turned down - a rectangle alone
                      would be the chip again at this size. -->
-                <ToggleButton x:Name="ToolNotes" Style="{StaticResource ToolToggle}"
+                <ToggleButton x:Name="ToolNotes" Style="{StaticResource WidgetToolToggle}"
                               ToolTip="Notes&#x0a;Opens on the game that is running."
                               Click="ToolNotes_Click">
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource ToolIcon}"
-                              Data="M2.5,0.5 H6.5 L8.5,2.5 V9.5 H2.5 Z
-                                    M6.5,0.5 V2.5 H8.5" />
+                        <!-- The page shaded, lines of writing, the corner solid. -->
+                        <Grid>
+                            <Path Style="{StaticResource WidgetToolShade}" Data="M2.5,0.5 H8.5 L11.5,3.5 V13.5 H2.5 Z" />
+                            <Path Style="{StaticResource WidgetToolFill}" Data="M8.5,0.5 V3.5 H11.5 Z" />
+                            <Path Style="{StaticResource WidgetToolIcon}"
+                                  Data="M2.5,0.5 H8.5 L11.5,3.5 V13.5 H2.5 Z
+                                        M8.5,0.5 V3.5 H11.5
+                                        M4.5,6.5 H9.5 M4.5,8.5 H9.5 M4.5,10.5 H7.5" />
+                        </Grid>
                         <TextBlock Text="NOTES" />
                     </StackPanel>
                 </ToggleButton>
@@ -165,27 +331,37 @@
                      arrived later ("7/20") pushed CFG over the clock instead;
                      how many are unlocked is in the tooltip - see
                      ShowAchievementCount. -->
-                <ToggleButton x:Name="ToolAchievements" Style="{StaticResource ToolToggle}"
+                <ToggleButton x:Name="ToolAchievements" Style="{StaticResource WidgetToolToggle}"
                               ToolTip="Achievements&#x0a;Badges for how you play - long sessions, late nights, notes and more."
                               Click="ToolAchievements_Click">
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource ToolIcon}"
-                              Data="M2.5,0.5 H7.5 V3 A2.5,2.5 0 0 1 2.5,3 Z
-                                    M2.5,1.5 H0.5 V2 A2,2 0 0 0 2.7,4
-                                    M7.5,1.5 H9.5 V2 A2,2 0 0 1 7.3,4
-                                    M5,5.5 V8 M3,9.5 H7" />
+                        <!-- The cup shaded, the foot solid. -->
+                        <Grid>
+                            <Path Style="{StaticResource WidgetToolShade}" Data="M3.5,1.5 H10.5 V4.5 A3.5,3.5 0 0 1 3.5,4.5 Z" />
+                            <Path Style="{StaticResource WidgetToolFill}" Data="M6,8 H8 V11 H6 Z M4,11 H10 V13 H4 Z" />
+                            <Path Style="{StaticResource WidgetToolIcon}"
+                                  Data="M3.5,1.5 H10.5 V4.5 A3.5,3.5 0 0 1 3.5,4.5 Z
+                                        M3.5,2.5 H1.5 V3.5 A2.5,2.5 0 0 0 4.2,6.2
+                                        M10.5,2.5 H12.5 V3.5 A2.5,2.5 0 0 1 9.8,6.2" />
+                        </Grid>
                         <TextBlock Text="ACH" />
                     </StackPanel>
                 </ToggleButton>
 
                 <!-- A cog: a circle with four spokes poking out of it. -->
-                <ToggleButton x:Name="ToolSettings" Style="{StaticResource ToolToggle}"
+                <ToggleButton x:Name="ToolSettings" Style="{StaticResource WidgetToolToggle}"
                               ToolTip="Settings&#x0a;The widget's readings, look and alerts, the windows, and how games are measured."
                               Click="ToolSettings_Click">
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource ToolIcon}"
-                              Data="M2.5,5 A2.5,2.5 0 1 1 7.5,5 A2.5,2.5 0 1 1 2.5,5
-                                    M5,0.5 V2 M5,8 V9.5 M0.5,5 H2 M8,5 H9.5" />
+                        <!-- Eight spokes, the wheel shaded, the hub solid. -->
+                        <Grid>
+                            <Path Style="{StaticResource WidgetToolShade}" Data="M4,7.5 A3.5,3.5 0 1 1 11,7.5 A3.5,3.5 0 1 1 4,7.5 Z" />
+                            <Path Style="{StaticResource WidgetToolFill}" Data="M6,7.5 A1.5,1.5 0 1 1 9,7.5 A1.5,1.5 0 1 1 6,7.5 Z" />
+                            <Path Style="{StaticResource WidgetToolIcon}"
+                                  Data="M4,7.5 A3.5,3.5 0 1 1 11,7.5 A3.5,3.5 0 1 1 4,7.5
+                                        M7.5,1 V4 M7.5,11 V14 M1,7.5 H4 M11,7.5 H14
+                                        M2.9,2.9 L5,5 M12.1,2.9 L10,5 M2.9,12.1 L5,10 M12.1,12.1 L10,10" />
+                        </Grid>
                         <TextBlock Text="CFG" />
                     </StackPanel>
                 </ToggleButton>
@@ -194,11 +370,16 @@
                      itself. Collapsed unless DeveloperRebuild is on in
                      settings.json and Build.ps1 is there - see ToolRebuild_Click.
                      A hammer: head across the top, handle down from it. -->
-                <Button x:Name="ToolRebuild" Style="{StaticResource ToolButton}"
+                <Button x:Name="ToolRebuild" Style="{StaticResource WidgetToolButton}"
                         Visibility="Collapsed" Click="ToolRebuild_Click">
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource ToolIcon}"
-                              Data="M1.5,1.5 H7.5 V4 H1.5 Z M4.5,4 V9.5" />
+                        <!-- The head shaded, a solid grip on the handle. -->
+                        <Grid>
+                            <Path Style="{StaticResource WidgetToolShade}" Data="M1.5,1.5 H10.5 V5.5 H1.5 Z" />
+                            <Path Style="{StaticResource WidgetToolFill}" Data="M5,9 H8 V13.5 H5 Z" />
+                            <Path Style="{StaticResource WidgetToolIcon}"
+                                  Data="M1.5,1.5 H10.5 V5.5 H1.5 Z M6.5,5.5 V13.5" />
+                        </Grid>
                         <TextBlock x:Name="ToolRebuildText" Text="BUILD" />
                     </StackPanel>
                 </Button>
@@ -254,7 +435,14 @@
                                 <TextBlock x:Name="VersionText" VerticalAlignment="Center" />
                             </Border>
                         </StackPanel>
-                        <TextBlock x:Name="ClockDate" />
+                        <!-- Date at the left and week at the right of the line,
+                             rather than one string joined by a bullet: split,
+                             each is found at a glance at its own end, and the
+                             line spans the day's line above it. -->
+                        <DockPanel>
+                            <TextBlock x:Name="ClockWeek" DockPanel.Dock="Right" Margin="10,0,0,0" />
+                            <TextBlock x:Name="ClockDate" HorizontalAlignment="Left" />
+                        </DockPanel>
                     </StackPanel>
                 </StackPanel>
                 </StackPanel>
@@ -331,13 +519,14 @@
                                      one label. Collapsed for a section that has none,
                                      so the title doesn't shift right for nothing.
 
-                                     The paths are designed on an 11 x 11 grid; the
-                                     Viewbox scales that whole grid to IconSize, which
-                                     follows the font. Scaling the grid rather than
-                                     each path keeps the icons' proportions to one
-                                     another - the thermometer stays narrower than
-                                     the gamepad - and thickens the stroke with them,
-                                     so a larger icon still matches the bold heading.
+                                     The paths are designed on a 16 x 16 grid with
+                                     1 px lines on half pixels; the Viewbox scales that
+                                     whole grid to IconSize, which is 16 - shown 1:1,
+                                     every straight edge on a whole pixel - until the
+                                     font is set larger. Scaled from the old 11 grid
+                                     by 1.27 they came out soft. Scaling the grid
+                                     rather than each path keeps the icons'
+                                     proportions to one another.
 
                                      The 2px bottom margin lifts it by one: the title
                                      is all capitals, which sit above the middle of
@@ -370,10 +559,20 @@
                                          Visibility="{Binding IconVisibility}"
                                          Margin="0,0,6,2"
                                          VerticalAlignment="Center">
-                                    <Canvas Width="11" Height="11">
+                                    <!-- Duotone: the body faintly in the accent
+                                         gradient, the details solid in it, the
+                                         outline in the heading colour on top - so
+                                         the icon has shading rather than reading
+                                         as a bare wire. Empty shapes draw nothing. -->
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{Binding IconShade}"
+                                              Fill="{Binding IconFillBrush}"
+                                              Opacity="0.35" />
+                                        <Path Data="{Binding IconFill}"
+                                              Fill="{Binding IconFillBrush}" />
                                         <Path Data="{Binding Icon}"
                                               Stroke="{Binding Brush}"
-                                              StrokeThickness="1.1"
+                                              StrokeThickness="1"
                                               StrokeStartLineCap="Round"
                                               StrokeEndLineCap="Round"
                                               StrokeLineJoin="Round" />
@@ -527,14 +726,12 @@
                                                  Fill="{Binding KnobBrush}"
                                                  Visibility="{Binding KnobVisibility}" />
 
-                                        <!-- A 2 px core in the gradient's colour at the peak,
-                                             lightened, with a 1 px dark edge either side:
-                                             4 wide in all. See MetricRow.PeakMarkerBrush. -->
+                                        <!-- A plain 2 px line in a faded bar colour, no edge:
+                                             the bright edged tick pulled the eye away from the
+                                             live value. See MetricRow.PeakMarkerBrush. -->
                                         <Border HorizontalAlignment="Left"
-                                                Width="4"
-                                                CornerRadius="2"
-                                                BorderThickness="1"
-                                                BorderBrush="{Binding PeakMarkerEdgeBrush}"
+                                                Width="2"
+                                                CornerRadius="1"
                                                 Margin="{Binding PeakMarkerMargin}"
                                                 Background="{Binding PeakMarkerBrush}"
                                                 Visibility="{Binding PeakMarkerVisibility}" />
@@ -603,16 +800,16 @@
                                                 </Grid>
                                             </Border>
 
-                                            <!-- The peak tick, at the peak's share of the bar. -->
+                                            <!-- The peak tick, at the peak's share of the bar: a
+                                                 thin faded line kept inside the bar's height, so
+                                                 it marks the spot without competing with the number. -->
                                             <Grid Visibility="{Binding PeakMarkerVisibility}">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="{Binding PeakShare}" />
                                                     <ColumnDefinition Width="{Binding PeakRestShare}" />
                                                 </Grid.ColumnDefinitions>
-                                                <Border HorizontalAlignment="Right" Width="4" CornerRadius="2"
-                                                        BorderThickness="1"
-                                                        BorderBrush="{Binding PeakMarkerEdgeBrush}"
-                                                        Margin="0,-2,-2,-2"
+                                                <Border HorizontalAlignment="Right" Width="2" CornerRadius="1"
+                                                        Margin="0,1,-1,1"
                                                         Background="{Binding PeakMarkerBrush}" />
                                             </Grid>
 
@@ -632,7 +829,9 @@
                                                  outline in the window colour - a shadow
                                                  alone left it hard to read over the bright
                                                  fill. See OutlinedText. Bold, so the
-                                                 letters stay thick inside the outline. -->
+                                                 letters stay thick inside the outline. No
+                                                 backing patch: one was tried, but it hid the
+                                                 peak tick whenever the peak sat mid-bar. -->
                                             <ui:OutlinedText x:Name="InBarValue"
                                                              Text="{Binding Value}"
                                                              HorizontalAlignment="Center"

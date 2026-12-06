@@ -25,12 +25,14 @@ public sealed class SectionRow : INotifyPropertyChanged, IPanelRow
     private readonly string? _description;
 
     public SectionRow(string title, UiTheme theme, AppSettings settings, string? icon = null,
-                      string? description = null)
+                      string? description = null, string? iconShade = null, string? iconFill = null)
     {
         _theme = theme;
         _settings = settings;
         _description = description;
         Icon = ParseIcon(icon);
+        IconShade = ParseIcon(iconShade);
+        IconFill = ParseIcon(iconFill);
 
         // The name the section has in MetricRegistry, which is what settings
         // and the collapsed list are keyed by - not the display title, which
@@ -76,6 +78,17 @@ public sealed class SectionRow : INotifyPropertyChanged, IPanelRow
     /// <summary>The heading's icon, or null for a heading without one.</summary>
     public Geometry? Icon { get; }
 
+    /// <summary>The icon's faint body and its solid details - see MetricSection. Null draws nothing.</summary>
+    public Geometry? IconShade { get; }
+    public Geometry? IconFill { get; }
+
+    /// <summary>
+    /// The accent gradient, the heading bar's colours, so the icon's shading
+    /// ties it to the bars under it and follows every theme. Not tied to the
+    /// SectionAccent switch: that hides the bar, not the icon's colouring.
+    /// </summary>
+    public Brush IconFillBrush => _theme.SectionAccent;
+
     public Visibility IconVisibility => Icon is null ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>
@@ -83,8 +96,17 @@ public sealed class SectionRow : INotifyPropertyChanged, IPanelRow
     /// the same visual weight as the word beside it. Follows FontSize, so a
     /// bigger panel gets bigger icons instead of the same 11 px ones looking
     /// ever smaller next to the text.
+    ///
+    /// The icons are drawn on a 16 x 16 grid with 1 px lines on the half
+    /// pixel, so at 16 they are shown 1:1 and every straight edge lands on a
+    /// whole pixel. Scaled from 11 to a size like 14 they came out soft: a
+    /// factor of 1.27 put every edge between pixels. 16 at the default font
+    /// size (13); larger fonts still scale them up.
     /// </summary>
-    public double IconSize => Math.Max(11, _settings.FontSize + 1);
+    public double IconSize => Math.Max(IconGrid, Math.Round(_settings.FontSize + 3));
+
+    /// <summary>The grid the section icons are drawn on - see MetricSection.Icon.</summary>
+    public const double IconGrid = 16;
 
     /// <summary>
     /// Parsed once and frozen, rather than handed to the template as a string
@@ -150,13 +172,18 @@ public sealed class SectionRow : INotifyPropertyChanged, IPanelRow
     /// What the section is about, then what a click does - which depends on
     /// whether it is folded, so it says the one that will happen - and that it
     /// can be dragged. A card like the rows' (see Ui.InfoTip), with the two
-    /// actions on lines of their own at its foot.
+    /// actions on lines of their own at its foot. The drag direction follows
+    /// the WidgetLayout setting: side by side the sections move left and
+    /// right, and "up or down" sent people dragging the wrong way. Refresh on
+    /// a settings change re-reads it, so a layout switch updates it too.
     /// </summary>
     public object Tooltip
         => Ui.InfoTip.Make(_theme, "SECTION", BaseTitle, _description, hints: new[]
         {
             _isCollapsed ? "Click to show its rows again." : "Click to fold its rows away.",
-            "Drag it up or down to move the section.",
+            string.Equals(_settings.WidgetLayout, "horizontal", StringComparison.OrdinalIgnoreCase)
+                ? "Drag it left or right to move the section."
+                : "Drag it up or down to move the section.",
         });
 
     private bool _isDragging;

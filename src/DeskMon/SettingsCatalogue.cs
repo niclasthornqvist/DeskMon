@@ -236,6 +236,9 @@ public static class SettingsCatalogue
 
         new("Notes", null,
             new Setting("AutoOpenNotesWithGame", "Open notes with a game", "Show the notepad when a game starts."),
+            // From 0, so the slider reaches "no limit"; small widths in
+            // between are raised to NotesWindow's floor where they are used.
+            new Setting("NotesTextWidth", "Text width", "The widest the notes' text and screenshots get on a wide window. 0 uses the full width.", Unit: "px", Slider: new(0, 1200, 20), Min: 0),
             new Setting("ScreenshotHotkey", "Screenshot hotkey", "Puts a screenshot of the game into its notes. Empty turns it off."),
             // Floor 10: Screenshot.Save clamps there, below it is only smear.
             new Setting("ScreenshotQuality", "Screenshot quality", "100 is a lossless PNG. Lower is a smaller JPEG - 90 looks the same.", Slider: new(10, 100, 5)),

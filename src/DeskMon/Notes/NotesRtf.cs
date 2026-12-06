@@ -178,6 +178,59 @@ public static class NotesRtf
         return escaped.ToString();
     }
 
+    // --- Highlights ------------------------------------------------------
+
+    /// <summary>
+    /// Moves each highlight onto the runs of text it covers. WPF's RTF reader
+    /// loads a <c>\highlight</c> onto a Span wrapped round the text, not onto
+    /// the text itself, and Background isn't inherited - so the editor showed
+    /// the colour, but the selection read as having none: Ctrl+Shift+H and
+    /// "None" set and cleared the runs while the Span's colour stayed, and a
+    /// highlight once saved could never be taken off. Called after every load.
+    /// </summary>
+    public static void HighlightsOntoText(System.Windows.Documents.FlowDocument document)
+    {
+        // Collected first, then changed: a walk over the document must not
+        // be the thing that is being changed under it.
+        var spans = new System.Collections.Generic.List<System.Windows.Documents.Span>();
+        for (var at = document.ContentStart; at is not null; at = at.GetNextContextPosition(System.Windows.Documents.LogicalDirection.Forward))
+        {
+            if (at.GetPointerContext(System.Windows.Documents.LogicalDirection.Forward) == System.Windows.Documents.TextPointerContext.ElementStart
+                && at.GetAdjacentElement(System.Windows.Documents.LogicalDirection.Forward) is System.Windows.Documents.Span span
+                && span.ReadLocalValue(System.Windows.Documents.TextElement.BackgroundProperty) is Brush)
+                spans.Add(span);
+        }
+
+        // Innermost first - backwards, as an inner span always starts after
+        // the span round it. Outer first, the outer colour went onto the inner
+        // span's runs before the inner span had its turn, and those runs then
+        // counted as already coloured: a highlight inside another showed the
+        // outer one's colour after a load.
+        for (int i = spans.Count - 1; i >= 0; i--)
+        {
+            var span = spans[i];
+            var back = span.Background;
+            span.ClearValue(System.Windows.Documents.TextElement.BackgroundProperty);
+            Paint(span, back);
+        }
+    }
+
+    /// <summary>
+    /// The colour on every run inside, unless a run has one of its own - the
+    /// inner colour is the one that showed.
+    /// </summary>
+    private static void Paint(System.Windows.Documents.Span span, Brush back)
+    {
+        foreach (var inline in span.Inlines)
+        {
+            if (inline is System.Windows.Documents.Span inner)
+                Paint(inner, back);
+            else if (inline is System.Windows.Documents.Run run
+                     && run.ReadLocalValue(System.Windows.Documents.TextElement.BackgroundProperty) is not Brush)
+                run.Background = back;
+        }
+    }
+
     /// <summary>
     /// Which slot of the <c>\colortbl</c> holds <paramref name="wanted"/>, or
     /// -1. Entries are separated by semicolons and numbered from zero, and an

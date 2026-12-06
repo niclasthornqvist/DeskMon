@@ -44,6 +44,12 @@ public partial class NotesWindow : PanelWindow
     /// </summary>
     private readonly DispatcherTimer _placementSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
+    /// <summary>
+    /// Recounts the words once typing pauses. Counting reads the whole note's
+    /// text, which on a long note with pictures is too much for every key.
+    /// </summary>
+    private readonly DispatcherTimer _wordCount = new() { Interval = TimeSpan.FromMilliseconds(400) };
+
     private string _currentGame = NotesStore.GeneralNotes;
 
     /// <summary>The open game's picture behind the header; a drawn notepad for General.</summary>
@@ -77,6 +83,22 @@ public partial class NotesWindow : PanelWindow
     private const double DefaultPoints = 10;
 
     private const double DefaultTextSize = DefaultPoints * DipsPerPoint;
+
+    /// <summary>
+    /// The least a line of notes takes: 1.5 times the text, 20 px at 10 pt.
+    /// Segoe UI's own line is about 1.33, which packed long notes into a
+    /// block that was tiring to read. A least, not an exact height: larger
+    /// text and pictures still get the room they need.
+    /// </summary>
+    private const double TextLineHeight = DefaultTextSize * 1.5;
+
+    /// <summary>
+    /// The narrowest a text-width setting above 0 gives. The settings box
+    /// takes anything from 0 up and the slider passes through the small
+    /// widths on its way to 0; a column of a few words would make the page
+    /// look broken rather than narrow.
+    /// </summary>
+    private const double MinTextColumn = 200;
 
     /// <summary>The old default, 10.5 pt, in WPF units - as the notes files hold it.</summary>
     private const double OldDefaultTextSize = 14;
@@ -174,6 +196,7 @@ public partial class NotesWindow : PanelWindow
 
         InitializeComponent();
         _pictures = new NotesPictures(Editor, Page);
+        ApplySpellCheck();   // the switch as it was left, on the editor and its button
         // Short and faint: it fades out behind the toolbars, before the notes
         // themselves, which have to stay easy to read.
         _banner = new Banner(Panel, height: 150, strength: 0.26);
@@ -242,6 +265,7 @@ public partial class NotesWindow : PanelWindow
         // shares the thread a wait on a busy disk would stop - see SaveCore.
         _autoSave.Tick += (_, _) => SaveCore(background: true);
         _placementSave.Tick += (_, _) => SavePlacementNow();
+        _wordCount.Tick += (_, _) => { _wordCount.Stop(); ShowWordCount(); };
         _disarmDelete.Tick += (_, _) => DisarmDelete();
 
         // Made as they open: a game starting or leaving loads notes, and two
@@ -250,6 +274,10 @@ public partial class NotesWindow : PanelWindow
         // for every load.
         SessionText.ToolTipOpening += SessionTip_Opening;
         SessionPeaks.ToolTipOpening += SessionTip_Opening;
+        // Re-fitted as the window is resized, like the status line - and as
+        // the card first shows, which is a width change from nothing.
+        SessionStrip.SizeChanged += (_, e) => { if (e.WidthChanged) FitSession(); };
+        TitleCell.SizeChanged += (_, e) => { if (e.WidthChanged) FitTitle(); };
 
         // Catches a formatting command however it was given - Ctrl+I as well as
         // the toolbar button, which runs the same command. PreviewExecuted
@@ -361,6 +389,455 @@ public partial class NotesWindow : PanelWindow
         next.Freeze();
 
         ApplyToSelection(Inline.TextDecorationsProperty, next);
+    }
+
+    // WPF's own indent commands: in a list they move the item a level in or
+    // out, elsewhere they move the paragraph's left edge.
+    private void Indent_Click(object sender, RoutedEventArgs e) => Run(EditingCommands.IncreaseIndentation);
+    private void Outdent_Click(object sender, RoutedEventArgs e) => Run(EditingCommands.DecreaseIndentation);
+
+    // --- Clear formatting -------------------------------------------------
+
+    private void ClearFormat_Click(object sender, RoutedEventArgs e) => ClearFormatting();
+
+    /// <summary>
+    /// Takes the selection - or what is typed next - back to plain text.
+    ///
+    /// Property by property rather than WPF's TextRange.ClearAllProperties:
+    /// tried, that takes Hyperlinks out along with the formatting, and every
+    /// screenshot in the notes is a picture inside a link - cleared, they
+    /// could no longer be opened. Paragraph formatting - alignment, lists,
+    /// tip boxes - stays, as in a word processor: this is about how the text
+    /// looks, not where it sits.
+    /// </summary>
+    private void ClearFormatting()
+    {
+        Editor.Focus();
+        var selection = Editor.Selection;
+        var noDecorations = new TextDecorationCollection();
+        noDecorations.Freeze();
+
+        // One undo step for the lot.
+        Editor.BeginChange();
+        try
+        {
+            selection.ApplyPropertyValue(TextElement.FontWeightProperty, FontWeights.Normal);
+            selection.ApplyPropertyValue(TextElement.FontStyleProperty, FontStyles.Normal);
+            selection.ApplyPropertyValue(Inline.TextDecorationsProperty, noDecorations);
+            selection.ApplyPropertyValue(Inline.BaselineAlignmentProperty, BaselineAlignment.Baseline);
+            selection.ApplyPropertyValue(TextElement.BackgroundProperty, null!);
+            selection.ApplyPropertyValue(TextElement.FontFamilyProperty, new FontFamily(NotesFontFamily));
+            selection.ApplyPropertyValue(TextElement.FontSizeProperty, DefaultTextSize);
+            // The window's own colour is "no colour": it is stripped out again
+            // when the notes are saved - see NotesRtf.
+            selection.ApplyPropertyValue(TextElement.ForegroundProperty, _theme.NotesText);
+
+            if (!selection.IsEmpty)
+            {
+                // A link keeps its own blue, or it would no longer look like one.
+                foreach (var run in RunsIn(selection))
+                    if (InLink(run.ContentStart))
+                        run.ClearValue(TextElement.ForegroundProperty);
+
+                // A heading's size and weight are on its line as well as its
+                // text (see ToggleHeading), and typing at the end of a cleared
+                // heading would pick them up again.
+                foreach (var line in LinesIn(selection))
+                {
+                    line.ClearValue(TextElement.FontSizeProperty);
+                    line.ClearValue(TextElement.FontWeightProperty);
+                }
+            }
+        }
+        finally
+        {
+            Editor.EndChange();
+        }
+
+        MarkDirty();
+        SyncSoon();
+    }
+
+    /// <summary>The runs of text a range touches, collected before anything is changed.</summary>
+    private static List<Run> RunsIn(TextRange range)
+    {
+        var runs = new List<Run>();
+        for (var at = range.Start; at is not null && at.CompareTo(range.End) < 0; at = at.GetNextContextPosition(LogicalDirection.Forward))
+            if (at.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.ElementStart
+                && at.GetAdjacentElement(LogicalDirection.Forward) is Run run)
+                runs.Add(run);
+        return runs;
+    }
+
+    /// <summary>
+    /// Every line the range touches, first to last. Stepped through by
+    /// position, as in ToggleHeading: the lines can be in different lists,
+    /// and NextBlock from a line outside a list walks on past it.
+    /// </summary>
+    private static List<Paragraph> LinesIn(TextRange range)
+    {
+        var lines = new List<Paragraph>();
+        var first = range.Start.Paragraph;
+        var last = range.End.Paragraph;
+        if (first is null || last is null)
+            return lines;
+        for (Paragraph? line = first;
+             line is not null && line.ContentStart.CompareTo(last.ContentStart) <= 0;
+             line = line.ContentEnd.GetNextInsertionPosition(LogicalDirection.Forward)?.Paragraph)
+            lines.Add(line);
+        return lines;
+    }
+
+    // --- Code, tip boxes and dividers --------------------------------------
+    //
+    // All three are kept in the file as plain RTF formatting - a font and a
+    // highlight, a paragraph's border and shading - since RTF has no notion of
+    // any of them. WordPad shows them close enough. Coming back, they are
+    // recognised by that formatting and dressed in the current theme again:
+    // see DressBlocks.
+
+    /// <summary>The code font: on every Windows, and its 0 and O, 1 and l are easy to tell apart.</summary>
+    private const string CodeFont = "Consolas";
+
+    /// <summary>
+    /// The ground under code, opaque as RTF keeps no transparency - a set for
+    /// each kind of theme, like the highlighter's: a dark slate under light
+    /// text, a pale grey under dark.
+    /// </summary>
+    private static readonly Color CodeGroundDark = Color.FromRgb(0x2B, 0x31, 0x3C);
+    private static readonly Color CodeGroundLight = Color.FromRgb(0xE6, 0xE9, 0xEF);
+
+    private Color CodeGround => _theme.IsLight ? CodeGroundLight : CodeGroundDark;
+
+    private void Code_Click(object sender, RoutedEventArgs e)
+    {
+        bool code = Editor.Selection.GetPropertyValue(TextElement.FontFamilyProperty) is FontFamily font
+                    && string.Equals(font.Source, CodeFont, StringComparison.OrdinalIgnoreCase);
+
+        // One undo step: the font and the ground go on and come off together.
+        Editor.BeginChange();
+        try
+        {
+            ApplyToSelection(TextElement.FontFamilyProperty, new FontFamily(code ? NotesFontFamily : CodeFont));
+            ApplyToSelection(TextElement.BackgroundProperty, code ? null! : Frozen(CodeGround));
+        }
+        finally
+        {
+            Editor.EndChange();
+        }
+        SyncFontPickers();   // the font picker shows the font the text now has
+    }
+
+    private void Tip_Click(object sender, RoutedEventArgs e)
+    {
+        Editor.Focus();
+        var lines = LinesIn(Editor.Selection);
+        if (lines.Count == 0)
+            return;   // the caret is beside a picture or a table, not in a line
+
+        // Off for all if the first is one, as the heading buttons do - the
+        // button is its own undo.
+        bool already = IsTip(lines[0]);
+        Editor.BeginChange();
+        try
+        {
+            foreach (var line in lines)
+            {
+                if (already)
+                    Untip(line);
+                else
+                    DressTip(line);
+            }
+        }
+        finally
+        {
+            Editor.EndChange();
+        }
+
+        MarkDirty();
+        SyncFormatButtons();
+    }
+
+    /// <summary>
+    /// A tip box is a line with a border down its left side and nowhere else -
+    /// what the file keeps of one. Read off the line's own value, so a line
+    /// in a bordered table cell doesn't count.
+    /// </summary>
+    private static bool IsTip(Paragraph line)
+        => line.ReadLocalValue(Block.BorderThicknessProperty) is Thickness edge
+           && edge.Left > 0 && edge.Top == 0 && edge.Right == 0 && edge.Bottom == 0;
+
+    /// <summary>
+    /// The accent bar and a ground of the accent mixed into the page, both
+    /// opaque so the file keeps them as they look. No margin above or below:
+    /// a tip of several lines is a line each (Enter carries the box on), and
+    /// with a gap between them it fell apart into a stack of little boxes.
+    /// </summary>
+    private void DressTip(Paragraph line)
+    {
+        line.BorderBrush = Frozen(TipBar());
+        line.BorderThickness = new Thickness(3, 0, 0, 0);
+        line.Background = Frozen(TipGround());
+        line.Padding = new Thickness(10, 3, 8, 3);
+    }
+
+    // The tip's two colours apart from the dressing, so DressBlocks can tell
+    // a tip already in this theme's colours and leave it be.
+    private Color TipBar()
+    {
+        var accent = _theme.AccentColor;
+        return Color.FromRgb(accent.R, accent.G, accent.B);
+    }
+
+    private Color TipGround()
+    {
+        var page = Opaque(_theme.Shade(0x08)) is SolidColorBrush ground ? ground.Color : _theme.WindowColor;
+        return Mix(page, _theme.AccentColor, _theme.IsLight ? 0.12 : 0.16);
+    }
+
+    private static void Untip(Paragraph line)
+    {
+        line.ClearValue(Block.BorderBrushProperty);
+        line.ClearValue(Block.BorderThicknessProperty);
+        line.ClearValue(Block.BackgroundProperty);
+        line.ClearValue(Block.PaddingProperty);
+    }
+
+    /// <summary>
+    /// Puts a divider in at the caret: on the caret's line if that is empty,
+    /// else after the part of the notes the caret is in, with a new empty
+    /// line after it to carry on writing in - so a click never splits a line
+    /// of text in two. After the whole list or table the caret is in, not
+    /// inside it: a line across the middle of a list item looked like a
+    /// mistake.
+    /// </summary>
+    private void Divider_Click(object sender, RoutedEventArgs e)
+    {
+        Editor.Focus();
+        if (Editor.CaretPosition.Paragraph is not { } line)
+            return;
+
+        // Up to the block that sits in the document itself.
+        TextElement top = line;
+        while (top.Parent is TextElement parent)
+            top = parent;
+        if (top is not Block block || top.Parent is not FlowDocument document)
+            return;
+
+        var divider = new Paragraph();
+        DressDivider(divider);
+
+        Editor.BeginChange();
+        try
+        {
+            if (block is Paragraph empty && IsBlank(empty))
+            {
+                document.Blocks.InsertBefore(block, divider);
+            }
+            else
+            {
+                document.Blocks.InsertAfter(block, divider);
+                var next = new Paragraph();
+                document.Blocks.InsertAfter(divider, next);
+                Editor.CaretPosition = next.ContentStart;
+            }
+        }
+        finally
+        {
+            Editor.EndChange();
+        }
+
+        MarkDirty();
+    }
+
+    /// <summary>A line with nothing in it - not even a space or a picture.</summary>
+    private static bool IsBlank(Paragraph line) => line.Inlines.All(inline => inline is Run { Text.Length: 0 });
+
+    /// <summary>
+    /// A divider is an empty line with a border along its bottom and nowhere
+    /// else - what the file keeps of one. Empty, so a line of text someone
+    /// underlined that way in another editor stays text.
+    /// </summary>
+    private static bool IsDivider(Paragraph line)
+        => line.ReadLocalValue(Block.BorderThicknessProperty) is Thickness edge
+           && edge.Bottom > 0 && edge.Left == 0 && edge.Top == 0 && edge.Right == 0
+           && IsBlank(line);
+
+    /// <summary>
+    /// The list's fading accent rule across the page. The line is the bottom
+    /// border of a line kept tiny - its text and line height a few pixels,
+    /// so the rule doesn't sit in a whole empty line's room. The fade can't
+    /// go in the file (a gradient is saved with no colour at all, and comes
+    /// back black); on load it is put back here.
+    /// </summary>
+    private void DressDivider(Paragraph line)
+    {
+        line.BorderThickness = new Thickness(0, 0, 0, 1);
+        line.BorderBrush = DividerBrush();
+        line.FontSize = 4;
+        line.LineHeight = 4;
+        line.Margin = new Thickness(0, 8, 0, 10);
+    }
+
+    private Brush DividerBrush()
+    {
+        var accent = _theme.AccentColor;
+        var brush = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(0x14, accent.R, accent.G, accent.B), 0),
+                new GradientStop(DividerMiddle(), 0.5),
+                new GradientStop(Color.FromArgb(0x14, accent.R, accent.G, accent.B), 1),
+            },
+            new Point(0, 0), new Point(1, 0));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>The fade's strongest colour - enough to tell a divider already in this accent.</summary>
+    private Color DividerMiddle()
+    {
+        var accent = _theme.AccentColor;
+        return Color.FromArgb(0x99, accent.R, accent.G, accent.B);
+    }
+
+    /// <summary>
+    /// A divider that has had text typed into it - the caret can reach the
+    /// empty line, and Backspace at the start of the next line merges that
+    /// line into it - made an ordinary line again. Left dressed, the text was
+    /// 4 px high over a rule, and after a reload, no longer blank, it wasn't
+    /// recognised as a divider: the rule came back black. Told by the tiny
+    /// line height as well as the bottom border, so a line someone underlined
+    /// that way in another editor is left alone.
+    /// </summary>
+    private static void UndressTypedDivider(Paragraph line)
+    {
+        if (IsBlank(line)
+            || line.ReadLocalValue(Block.BorderThicknessProperty) is not Thickness { Bottom: > 0, Left: 0, Top: 0, Right: 0 }
+            || line.ReadLocalValue(Block.LineHeightProperty) is not double height || height > 4)
+            return;
+
+        line.ClearValue(Block.BorderThicknessProperty);
+        line.ClearValue(Block.BorderBrushProperty);
+        line.ClearValue(Block.LineHeightProperty);
+        line.ClearValue(Block.MarginProperty);
+        line.ClearValue(TextElement.FontSizeProperty);
+        // Typed text may have taken the 4 px onto its own runs as well.
+        foreach (var run in line.Inlines.OfType<Run>())
+            if (run.ReadLocalValue(TextElement.FontSizeProperty) is double size && size <= 4)
+                run.ClearValue(TextElement.FontSizeProperty);
+    }
+
+    /// <summary>
+    /// Dresses tip boxes, dividers and code in the current theme: after a
+    /// load, where they come back as the file's plain formatting, and after a
+    /// theme change, which would otherwise leave them in the old accent - or
+    /// code in a dark ground on a light theme. Code is told by its font and
+    /// one of the two code grounds, so a highlight someone put on Consolas
+    /// text keeps its own colour.
+    /// </summary>
+    private void DressBlocks(FlowDocument document)
+    {
+        var ground = CodeGround;
+        for (var at = document.ContentStart; at is not null; at = at.GetNextContextPosition(LogicalDirection.Forward))
+        {
+            if (at.GetPointerContext(LogicalDirection.Forward) != TextPointerContext.ElementStart)
+                continue;
+            switch (at.GetAdjacentElement(LogicalDirection.Forward))
+            {
+                // Only when the colour is not already this theme's: a theme
+                // change fires for colours the notes don't use too, and every
+                // brush set is a change to the document - and an undo step.
+                case Paragraph line when IsDivider(line):
+                    if (!(line.BorderBrush is LinearGradientBrush { GradientStops.Count: 3 } fade
+                          && fade.GradientStops[1].Color == DividerMiddle()))
+                        DressDivider(line);
+                    break;
+                case Paragraph line when IsTip(line):
+                    if (!(line.BorderBrush is SolidColorBrush bar && bar.Color == TipBar()
+                          && line.Background is SolidColorBrush fill && fill.Color == TipGround()))
+                        DressTip(line);
+                    break;
+                case Run run when run.Background is SolidColorBrush back
+                                  && (back.Color == CodeGroundDark || back.Color == CodeGroundLight)
+                                  && back.Color != ground
+                                  && string.Equals(run.FontFamily.Source, CodeFont, StringComparison.OrdinalIgnoreCase):
+                    run.Background = Frozen(ground);
+                    break;
+            }
+        }
+    }
+
+    /// <summary><paramref name="over"/> laid over <paramref name="under"/> at this strength, as one opaque colour.</summary>
+    private static Color Mix(Color under, Color over, double amount)
+    {
+        byte Channel(byte u, byte o) => (byte)Math.Round(u + (o - u) * amount);
+        return Color.FromRgb(Channel(under.R, over.R), Channel(under.G, over.G), Channel(under.B, over.B));
+    }
+
+    // --- Spell check ------------------------------------------------------
+
+    private void SpellCheck_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.NotesSpellCheck = !_settings.NotesSpellCheck;
+        _settings.Save();
+        ApplySpellCheck();
+        Editor.Focus();
+    }
+
+    /// <summary>The switch onto the editor, and the button lit to match.</summary>
+    private void ApplySpellCheck()
+    {
+        SpellCheck.SetIsEnabled(Editor, _settings.NotesSpellCheck);
+        Ui.Lit.SetIsOn(SpellCheckButton, _settings.NotesSpellCheck);
+    }
+
+    /// <summary>
+    /// Suggestions for a misspelt word under the mouse, over Cut, Copy and
+    /// Paste. The editor's own menu is DeskMon's dark one, which has no
+    /// suggestions in it - WPF only adds them to its stock menu - so without
+    /// this the red line could be seen but not fixed from the mouse. True if
+    /// the menu was opened.
+    /// </summary>
+    private bool ShowSpellingMenu(Point point)
+    {
+        if (!_settings.NotesSpellCheck
+            || Editor.GetPositionFromPoint(point, snapToText: true) is not { } at
+            || Editor.GetSpellingError(at) is not { } error)
+            return false;
+
+        var menu = new ContextMenu
+        {
+            Style = (Style)FindResource("DarkContextMenu"),
+            PlacementTarget = Editor,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint,
+        };
+
+        // Five at most: past that they are rarely the word meant.
+        var suggestions = error.Suggestions.Take(5).ToList();
+        foreach (string word in suggestions)
+        {
+            var item = new MenuItem { Header = word, FontWeight = FontWeights.SemiBold };
+            item.Click += (_, _) =>
+            {
+                error.Correct(word);
+                MarkDirty();
+            };
+            menu.Items.Add(item);
+        }
+        if (suggestions.Count == 0)
+            menu.Items.Add(new MenuItem { Header = "No suggestions", IsEnabled = false });
+
+        var ignore = new MenuItem { Header = "Ignore this word" };
+        ignore.Click += (_, _) => error.IgnoreAll();
+        menu.Items.Add(ignore);
+
+        menu.Items.Add(new Separator());
+        foreach (var command in new[] { ApplicationCommands.Cut, ApplicationCommands.Copy, ApplicationCommands.Paste })
+            menu.Items.Add(new MenuItem { Command = command, CommandTarget = Editor });
+
+        menu.IsOpen = true;
+        return true;
     }
 
     // --- Headings ---------------------------------------------------------
@@ -559,6 +1036,116 @@ public partial class NotesWindow : PanelWindow
     private void ApplyColor(Brush brush)
         => ApplyToSelection(TextElement.ForegroundProperty, brush);
 
+    // --- Highlighter ------------------------------------------------------
+    //
+    // A background colour on the selection, like a marker pen. Opaque colours,
+    // as RTF keeps no transparency: a see-through yellow would come back from
+    // the file solid. Two sets, so the text stays readable on them - deep
+    // tones under the light text of a dark theme, pale ones under the dark
+    // text of a light theme. Highlights keep the colour they were made with
+    // if the theme changes later; the file can only hold one.
+
+    private static readonly (string Name, Color Dark, Color Light)[] HighlightColours =
+    {
+        ("Yellow", Color.FromRgb(0x6B, 0x5A, 0x10), Color.FromRgb(0xFF, 0xF3, 0xA3)),
+        ("Green",  Color.FromRgb(0x1E, 0x56, 0x31), Color.FromRgb(0xC8, 0xF0, 0xC8)),
+        ("Blue",   Color.FromRgb(0x1E, 0x41, 0x70), Color.FromRgb(0xCD, 0xE3, 0xFF)),
+        ("Pink",   Color.FromRgb(0x6A, 0x20, 0x50), Color.FromRgb(0xFA, 0xD1, 0xEA)),
+        ("Orange", Color.FromRgb(0x6E, 0x3A, 0x10), Color.FromRgb(0xFF, 0xDD, 0xB8)),
+    };
+
+    /// <summary>Which of <see cref="HighlightColours"/> Ctrl+Shift+H lays down: the last one picked, yellow to start.</summary>
+    private int _highlight;
+
+    private Color HighlightColour(int index)
+        => _theme.IsLight ? HighlightColours[index].Light : HighlightColours[index].Dark;
+
+    /// <summary>
+    /// Makes the popup's swatches and paints the button's bar, in the set for
+    /// the current theme. From ApplyTheme, so a switch to or from a light
+    /// theme brings the other set.
+    /// </summary>
+    private void SetUpHighlighter()
+    {
+        HighlightPopupPanel.Background = _theme.NotesBackground;
+        HighlightPopupPanel.BorderBrush = _theme.Border;
+        HighlightBar.Background = Frozen(HighlightColour(_highlight));
+
+        HighlightSwatches.Children.Clear();
+        for (int i = 0; i < HighlightColours.Length; i++)
+        {
+            int index = i;   // the loop's own variable would be the last one by the time of a click
+            var swatch = new Button
+            {
+                Style = (Style)FindResource("PanelButton"),
+                ToolTip = HighlightColours[i].Name,
+                Content = new Border
+                {
+                    Width = 16, Height = 16, CornerRadius = new CornerRadius(4),
+                    Background = Frozen(HighlightColour(i)),
+                    BorderBrush = _theme.Border, BorderThickness = new Thickness(1),
+                },
+            };
+            swatch.Click += (_, _) =>
+            {
+                _highlight = index;
+                HighlightBar.Background = Frozen(HighlightColour(index));
+                ApplyHighlight(HighlightColour(index));
+                HighlightPopup.IsOpen = false;
+            };
+            HighlightSwatches.Children.Add(swatch);
+        }
+
+        // None: a crossed-out square, the usual "no colour" sign.
+        var none = new Button
+        {
+            Style = (Style)FindResource("PanelButton"),
+            ToolTip = "None\nTakes the highlight off the selected text.",
+            Margin = new Thickness(4, 0, 0, 0),
+            Content = new Grid
+            {
+                Width = 16, Height = 16,
+                Children =
+                {
+                    new Border { CornerRadius = new CornerRadius(4), BorderBrush = _theme.Border, BorderThickness = new Thickness(1) },
+                    new System.Windows.Shapes.Line { X1 = 3, Y1 = 13, X2 = 13, Y2 = 3, Stroke = _theme.Warn, StrokeThickness = 1.4 },
+                },
+            },
+        };
+        none.Click += (_, _) =>
+        {
+            ApplyHighlight(null);
+            HighlightPopup.IsOpen = false;
+        };
+        HighlightSwatches.Children.Add(none);
+    }
+
+    private static SolidColorBrush Frozen(Color colour)
+    {
+        var brush = new SolidColorBrush(colour);
+        brush.Freeze();
+        return brush;
+    }
+
+    private void Highlight_Click(object sender, RoutedEventArgs e) => HighlightPopup.IsOpen = true;
+
+    /// <summary>
+    /// Ctrl+Shift+H: the last colour on the selection - or off again, if the
+    /// selection already has it, so the same key undoes a highlight the way
+    /// Ctrl+B undoes bold.
+    /// </summary>
+    private void ToggleHighlight()
+    {
+        Color colour = HighlightColour(_highlight);
+        bool has = Editor.Selection.GetPropertyValue(TextElement.BackgroundProperty) is SolidColorBrush brush
+                   && brush.Color == colour;
+        ApplyHighlight(has ? null : colour);
+    }
+
+    /// <summary>The colour behind the selection, or none - null clears it rather than painting it transparent.</summary>
+    private void ApplyHighlight(Color? colour)
+        => ApplyToSelection(TextElement.BackgroundProperty, colour is Color c ? Frozen(c) : null!);
+
     /// <summary>
     /// Formats the selection, or the text typed next if nothing is selected.
     /// Shared by colour, font and size, none of which is a command - so the
@@ -680,6 +1267,12 @@ public partial class NotesWindow : PanelWindow
 
             // Inside a link - at the cursor, or where the selection starts.
             Ui.Lit.SetIsOn(LinkButton, InLink(selection.Start));
+
+            // Code by its font, a tip box by the line the cursor is in - the
+            // same tests their buttons use to take them off again.
+            Ui.Lit.SetIsOn(CodeButton, selection.GetPropertyValue(TextElement.FontFamilyProperty) is FontFamily family
+                                       && string.Equals(family.Source, CodeFont, StringComparison.OrdinalIgnoreCase));
+            Ui.Lit.SetIsOn(TipButton, selection.Start.Paragraph is { } line && IsTip(line));
 
             // Coloured: a text colour other than the notes' own. Its picture
             // is already a rainbow, so lit is the one sign that colour is on.
@@ -1166,6 +1759,12 @@ public partial class NotesWindow : PanelWindow
             // Before the baseline below, so this alone never rewrites the file:
             // it is saved the new way along with the next real edit.
             Checklist.TidyAll(Editor.Document);
+            // After the load, not only from TextChanged: an empty note raises
+            // none, and a note that couldn't be read is made read-only after
+            // its blank document went in.
+            ShowPlaceholder();
+            // The new document's inset is read for the placeholder's place.
+            FitTextColumn();
 
             // The baseline the next save compares against. Taken from the
             // document just loaded rather than from the file's own bytes,
@@ -1180,6 +1779,7 @@ public partial class NotesWindow : PanelWindow
             // gone, it is what says whose notes these are.
             Title = $"Notes - {game}";
             TitleText.Text = game;
+            FitTitle();   // a longer name may not fit where the last one did
             // General is only ever emptied, never removed, so the button says
             // what it will really do there rather than promising a delete.
             DeleteNoteButton.ToolTip = IsGeneral(game)
@@ -1321,6 +1921,8 @@ public partial class NotesWindow : PanelWindow
         var document = new FlowDocument();
         Editor.Document = document;
         ApplyDocumentDefaults(document);
+        // A new document raises no TextChanged, and an empty note loads none.
+        QueueWordCount();
 
         // Nothing to protect until shown otherwise: a new game has no file, and
         // a .txt import is never written over (its .rtf is a new file).
@@ -1354,9 +1956,16 @@ public partial class NotesWindow : PanelWindow
             {
                 using var stream = new MemoryStream(rtf);
                 Contents.Load(stream, DataFormats.Rtf);
+                // Highlights onto the text, where the editor can take them
+                // off again - see NotesRtf.HighlightsOntoText.
+                NotesRtf.HighlightsOntoText(document);
                 FromOldDefaultSize(document);
                 FromOldDefaultFont(document);
                 DecorationsOntoText(document);
+                // Tip boxes and dividers come back as plain borders, the
+                // divider's black - dressed again. Before the baseline is
+                // taken, so this alone never rewrites the file.
+                DressBlocks(document);
                 MoveCaretToEnd();
                 _pictures.FitSoon();
 
@@ -1404,7 +2013,108 @@ public partial class NotesWindow : PanelWindow
         document.FontFamily = new FontFamily(NotesFontFamily);
         document.FontSize = DefaultTextSize;
         document.PagePadding = new Thickness(0, 2, 0, 2);
+        // On the document, so every paragraph and list takes it without
+        // carrying it: the RTF writer puts it in the file as "at least
+        // 15 pt" (other editors show the same spacing), but reading it back
+        // leaves no value on the paragraphs, so a change here still reaches
+        // every old note.
+        document.LineHeight = TextLineHeight;
     }
+
+    /// <summary>
+    /// Keeps the text column no wider than the Text width setting, in the
+    /// middle of the page. Past that, on a wide window, lines ran edge to
+    /// edge and the eye lost its place going back to the start of the next
+    /// one. Screenshots follow the column, so they top out at it too. Public
+    /// for MainWindow, which calls it as the setting is dragged. Through the editor's padding, not the
+    /// document's PagePadding: RichTextBox forces that back to 5,0,5,0
+    /// whatever is set (which is also why the one set above never shows).
+    /// The padding sits inside the scroll area, so the scrollbar stays at
+    /// the page's edge and the pictures, sized to the viewport, fit the
+    /// column by themselves.
+    ///
+    /// From the editor's whole width, scrollbar included, so the scrollbar
+    /// coming or going can't change the column, rewrap the notes and bring
+    /// it back the other way.
+    /// </summary>
+    public void FitTextColumn()
+    {
+        // 0 is no limit: the column as wide as the page, as before 1.82.
+        double limit = _settings.NotesTextWidth;
+        double side = limit <= 0 ? 0
+            : Math.Max(0, Math.Floor((Editor.ActualWidth - Math.Max(MinTextColumn, limit)) / 2));
+        var padding = new Thickness(side, 2, side, 2);
+        if (Editor.Padding != padding)
+            Editor.Padding = padding;
+
+        // Where the first character is drawn: the padding plus the inset the
+        // editor keeps the document at, read rather than assumed.
+        var inset = Editor.Document.PagePadding;
+        EditorPlaceholder.Margin = new Thickness(side + inset.Left, padding.Top + inset.Top, 0, 0);
+    }
+
+    private void Editor_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged)
+            FitTextColumn();
+    }
+
+    /// <summary>
+    /// "Write your notes here…" while a note is empty and can be written in.
+    /// Not on one that couldn't be read: that page is blank because the file
+    /// is held, and an invitation to write would be wrong there.
+    /// </summary>
+    private void ShowPlaceholder()
+    {
+        EditorPlaceholder.Visibility = !Editor.IsReadOnly && IsBlank(Editor.Document)
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// Nothing at all in the note: a single paragraph without text. Checked
+    /// on the blocks rather than by counting words, which waits for a pause
+    /// in typing - the hint has to go with the first key. Anything else, a
+    /// space, an empty bullet or a to-do box, is something written and hides it.
+    /// </summary>
+    private static bool IsBlank(FlowDocument document)
+        => document.Blocks.Count == 0
+        || document.Blocks.Count == 1
+           && document.Blocks.FirstBlock is Paragraph paragraph
+           && paragraph.Inlines.All(inline => inline is Run { Text.Length: 0 });
+
+    /// <summary>
+    /// The page's rim in the accent while the notes have the cursor, clear
+    /// otherwise, faded over a short moment. Without it, nothing showed
+    /// whether a key would land in the notes or somewhere else, and in a
+    /// window over a game that is easy to lose. Faded to the accent at no
+    /// strength rather than to plain transparent, which is black at no
+    /// strength and would pass through grey on the way.
+    /// </summary>
+    private void FitPageRim(bool animate)
+    {
+        if (_pageRim is null)
+            return;
+        var lit = _theme.AccentColor;
+        var target = Editor.IsKeyboardFocusWithin
+            ? Color.FromArgb(0x70, lit.R, lit.G, lit.B)
+            : Color.FromArgb(0, lit.R, lit.G, lit.B);
+        if (animate)
+        {
+            _pageRim.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(target, TimeSpan.FromMilliseconds(150)));
+        }
+        else
+        {
+            _pageRim.BeginAnimation(SolidColorBrush.ColorProperty, null);
+            _pageRim.Color = target;
+        }
+    }
+
+    /// <summary>The page's rim - see FitPageRim. Made with the theme, and not frozen, so it can fade.</summary>
+    private SolidColorBrush? _pageRim;
+
+    private void Editor_FocusWithinChanged(object sender, DependencyPropertyChangedEventArgs e)
+        => FitPageRim(animate: true);
 
     /// <summary>
     /// The notes' own font, not the windows' Calibri (UiTheme.PanelFontFamily):
@@ -1529,7 +2239,7 @@ public partial class NotesWindow : PanelWindow
     /// for it, by file name. Read on a worker - see LoadActivityLater - and
     /// kept, so a rebuilt list has its lines at once instead of blinking empty.
     /// </summary>
-    private readonly Dictionary<string, (DateTime When, string Line)> _activity = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (DateTime When, string Line, TimeSpan Played)> _activity = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Only the newest read is used: an older one finishing late would put back stale lines.</summary>
     private int _activityTicket;
@@ -1552,12 +2262,15 @@ public partial class NotesWindow : PanelWindow
 
     /// <summary>
     /// The list open, and folded down to its icons. The strip is the 24 px
-    /// icon, the rows' 6 px margins and 8 px padding each side, the 1 px edge
-    /// and a little to spare: at 52 it came out a pixel short and cut the
-    /// icons' right edge off.
+    /// icon, the rows' 6 px margins and 8 px padding each side, the list's
+    /// 1 px inset each side and the 1 px edge: 55 exactly. Not a pixel to
+    /// spare on purpose - at 58 the centred icons had 3 px more room than
+    /// they needed and sat 1.5 px further right than in the open list, so
+    /// every icon, New note's most visibly, shifted on each fold. At 52 it
+    /// came out short and cut the icons' right edge off.
     /// </summary>
     private const double ListWidth = 210;
-    private const double IconRailWidth = 58;
+    private const double IconRailWidth = 55;
 
     /// <summary>
     /// The list shows only its icons (the « button). Never laid over the page:
@@ -1634,21 +2347,45 @@ public partial class NotesWindow : PanelWindow
         DateTime WhenFor(string game) => _activity.TryGetValue(NotesStore.SafeFileName(game), out var a) ? a.When : DateTime.MinValue;
 
         string? playing = _playing is null ? null : _listed.FirstOrDefault(g => SameNote(g, _playing));
-        var entries = new List<NoteEntry> { Row(NotesStore.GeneralNotes, "Notes for any game") };
+        // A line under General, which belongs to no game, to set it apart from
+        // the games - folded too, where there are no headings to do it.
+        var entries = new List<NoteEntry>
+        {
+            Row(NotesStore.GeneralNotes, "Notes for any game"),
+            new() { IsHeading = true, IsDivider = true },
+        };
         if (playing is not null)
         {
             AddHeading(entries, "PLAYING NOW");
             entries.Add(Row(playing, "● Playing now", _theme.Normal));
         }
 
-        var rest = _listed.Where(g => playing is null || !SameNote(g, playing))
-                          .OrderByDescending(WhenFor)
-                          .ThenBy(g => g, StringComparer.CurrentCultureIgnoreCase)
-                          .ToList();
+        // The order and filter from the sort menu. The note on screen is never
+        // hidden, or the list would lose its selection under you; nor is a
+        // game whose dates aren't read yet (MinValue) - it would blink out and
+        // back as the activity arrives.
+        DateTime yearAgo = DateTime.Now.AddYears(-1);
+        TimeSpan PlayedFor(string game) => _activity.TryGetValue(NotesStore.SafeFileName(game), out var a) ? a.Played : TimeSpan.Zero;
+        var others = _listed.Where(g => playing is null || !SameNote(g, playing))
+                            .Where(g => !_settings.NotesHideOld || SameNote(g, _currentGame)
+                                        || WhenFor(g) == DateTime.MinValue || WhenFor(g) >= yearAgo);
+        var rest = (_settings.NotesSort switch
+                    {
+                        "name" => others.OrderBy(g => g, StringComparer.CurrentCultureIgnoreCase),
+                        "played" => others.OrderByDescending(PlayedFor).ThenByDescending(WhenFor),
+                        _ => others.OrderByDescending(WhenFor),
+                    })
+                   .ThenBy(g => g, StringComparer.CurrentCultureIgnoreCase)
+                   .ToList();
         if (rest.Count > 0)
         {
-            AddHeading(entries, "RECENT");
-            entries.AddRange(rest.Select(g => Row(g, LineFor(g))));
+            // The heading says the order, so a list in A-Z isn't still called RECENT.
+            AddHeading(entries, _settings.NotesSort switch { "name" => "A–Z", "played" => "MOST PLAYED", _ => "RECENT" });
+            // Sorted by hours, the line under the name says the hours: the
+            // order would otherwise look random next to dates.
+            entries.AddRange(rest.Select(g => _settings.NotesSort == "played" && PlayedFor(g) > TimeSpan.Zero
+                ? Row(g, SessionRecord.Describe(PlayedFor(g)) + " played")
+                : Row(g, LineFor(g))));
         }
 
         // Guarded like a load: setting the selection here is the list
@@ -1682,6 +2419,7 @@ public partial class NotesWindow : PanelWindow
         NoteDetail.Text = line ?? "";
         NoteDetail.Foreground = playing ? _theme.Normal : _theme.Header;
         NoteDetail.Visibility = line is null ? Visibility.Collapsed : Visibility.Visible;
+        FitTitle();   // the detail takes from the name's room, or gives way to its icon
     }
 
     /// <summary>
@@ -1693,7 +2431,7 @@ public partial class NotesWindow : PanelWindow
     private async void LoadActivityLater(IReadOnlyList<string> games)
     {
         int ticket = ++_activityTicket;
-        Dictionary<string, (DateTime When, string Line)> found;
+        Dictionary<string, (DateTime When, string Line, TimeSpan Played)> found;
         try
         {
             found = await Task.Run(() => ReadActivity(games));
@@ -1720,9 +2458,13 @@ public partial class NotesWindow : PanelWindow
     }
 
     /// <summary>Off the UI thread: file reads only, no WPF.</summary>
-    private Dictionary<string, (DateTime When, string Line)> ReadActivity(IReadOnlyList<string> games)
+    private Dictionary<string, (DateTime When, string Line, TimeSpan Played)> ReadActivity(IReadOnlyList<string> games)
     {
-        var found = new Dictionary<string, (DateTime When, string Line)>(StringComparer.OrdinalIgnoreCase);
+        var found = new Dictionary<string, (DateTime When, string Line, TimeSpan Played)>(StringComparer.OrdinalIgnoreCase);
+        // The hours played need every session of every game parsed, not just
+        // the last line, so only while the list is sorted by them: picking
+        // that order re-reads the list (see SetListSort).
+        bool byPlayed = _settings.NotesSort == "played";
         foreach (string game in games)
         {
             var last = _sessions.LastSession(game);
@@ -1740,7 +2482,10 @@ public partial class NotesWindow : PanelWindow
             string line = last is not null
                 ? $"{last.Start.ToString("d MMM", CultureInfo.InvariantCulture)} · {SessionRecord.Describe(last.Length)}"
                 : $"edited {edited!.Value.ToString("d MMM", CultureInfo.InvariantCulture)}";
-            found[NotesStore.SafeFileName(game)] = (when, line);
+            TimeSpan played = byPlayed && last is not null
+                ? _sessions.Sessions(game).Aggregate(TimeSpan.Zero, (sum, s) => sum + s.Length)
+                : TimeSpan.Zero;
+            found[NotesStore.SafeFileName(game)] = (when, line, played);
         }
         return found;
     }
@@ -1818,7 +2563,13 @@ public partial class NotesWindow : PanelWindow
         SearchRailButton.Visibility = folded ? Visibility.Visible : Visibility.Collapsed;
         // Folded like the rows above it: the tile alone, in the middle of the
         // strip, without the gap it keeps from the name - see NoteEntry.
-        NewNoteLabel.Visibility = folded ? Visibility.Collapsed : Visibility.Visible;
+        //
+        // The label hidden at no width rather than collapsed: collapsed, the
+        // button lost its two lines of height, and as the foot of the list
+        // shrank the tile jumped down a few pixels on every fold and back up
+        // on every open. Hidden keeps its height, so only the width changes.
+        NewNoteLabel.Visibility = folded ? Visibility.Hidden : Visibility.Visible;
+        NewNoteLabel.MaxWidth = folded ? 0 : double.PositiveInfinity;
         NewNoteButton.HorizontalContentAlignment = folded ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
         NewNoteTile.Margin = folded ? new Thickness(0) : new Thickness(0, 0, 9, 0);
         // The 18 px scrollbar would take most of the strip's room from the
@@ -1826,8 +2577,18 @@ public partial class NotesWindow : PanelWindow
         ScrollViewer.SetVerticalScrollBarVisibility(NoteList, folded ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto);
 
         FoldListButton.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        Grid.SetColumn(FoldListButton, folded ? 0 : 1);
-        Grid.SetColumnSpan(FoldListButton, folded ? 2 : 1);
+        // Three columns since the sort button came in beside it; folded, the
+        // strip has no room for both in a row, so each takes the whole width
+        // to centre in, the sort button on a row under the fold one - kept
+        // rather than hidden, so the order can be changed without opening
+        // the list out first.
+        Grid.SetRow(SortListButton, folded ? 1 : 0);
+        Grid.SetColumn(SortListButton, folded ? 0 : 1);
+        Grid.SetColumnSpan(SortListButton, folded ? 3 : 1);
+        SortListButton.HorizontalAlignment = folded ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        SortListButton.Margin = folded ? new Thickness(0, 2, 0, 0) : new Thickness(0);
+        Grid.SetColumn(FoldListButton, folded ? 0 : 2);
+        Grid.SetColumnSpan(FoldListButton, folded ? 3 : 1);
         FoldListButton.HorizontalAlignment = folded ? HorizontalAlignment.Center : HorizontalAlignment.Right;
         ListTop.Margin = folded ? new Thickness(0, 6, 0, 4) : new Thickness(0, 6, 6, 4);
         // In the narrow strip the line keeps closer to the edges, or it would be a dash.
@@ -1870,6 +2631,55 @@ public partial class NotesWindow : PanelWindow
     private void FoldList_Click(object sender, RoutedEventArgs e)
     {
         SetListFolded(!_settings.NotesListFolded);
+    }
+
+    /// <summary>
+    /// The sort button's menu: the three orders with a tick on the one in
+    /// use, and the switch that hides games not touched in a year. Built on
+    /// each click, so the ticks always match the settings.
+    /// </summary>
+    private void SortList_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu
+        {
+            Style = (Style)FindResource("DarkContextMenu"),
+            PlacementTarget = SortListButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+        };
+
+        void Order(string header, string key)
+        {
+            var item = new MenuItem { Header = header, IsCheckable = true, IsChecked = SortKey == key };
+            item.Click += (_, _) => SetListSort(key, _settings.NotesHideOld);
+            menu.Items.Add(item);
+        }
+
+        Order("Recent first", "recent");
+        Order("Name, A–Z", "name");
+        Order("Most played", "played");
+        menu.Items.Add(new Separator());
+        var hide = new MenuItem { Header = "Hide games not played in a year", IsCheckable = true, IsChecked = _settings.NotesHideOld };
+        hide.Click += (_, _) => SetListSort(SortKey, !_settings.NotesHideOld);
+        menu.Items.Add(hide);
+
+        menu.IsOpen = true;
+    }
+
+    /// <summary>The order in use, with anything unknown read as recent - see AppSettings.NotesSort.</summary>
+    private string SortKey => _settings.NotesSort is "name" or "played" ? _settings.NotesSort : "recent";
+
+    /// <summary>
+    /// Remembered, like the fold. Re-read rather than only re-laid out:
+    /// the hours behind "Most played" are only read while that order is on.
+    /// </summary>
+    private void SetListSort(string sort, bool hideOld)
+    {
+        if (SortKey == sort && _settings.NotesHideOld == hideOld)
+            return;
+        _settings.NotesSort = sort;
+        _settings.NotesHideOld = hideOld;
+        _settings.Save();
+        RefreshList();
     }
 
     /// <summary>Remembered, like the widget's folded sections: the room on the page is wanted every time, not once.</summary>
@@ -1925,9 +2735,59 @@ public partial class NotesWindow : PanelWindow
 
     private bool _tidying;
 
+    /// <summary>
+    /// Set while a theme change re-dresses tip boxes, dividers and code. That
+    /// is an edit to the document, and taken as one it marked the note unsaved
+    /// and rewrote it - moving it to the top of RECENT - on every colour step
+    /// of a dragged accent. The file takes the new colours with the next real edit.
+    /// </summary>
+    private bool _dressing;
+
+    /// <summary>Starts or restarts the pause before the count - see <see cref="_wordCount"/>.</summary>
+    private void QueueWordCount()
+    {
+        _wordCount.Stop();
+        _wordCount.Start();
+    }
+
+    /// <summary>
+    /// "412 words · 2 min read" on the status line, hidden for an empty note.
+    /// A word is a run without spaces that has a letter or digit in it, so the
+    /// bullets, to-do boxes and dashes the notes are full of don't count.
+    /// Reading time at 200 words a minute, the usual figure for screen text,
+    /// and never under a minute - "0 min" reads like a fault.
+    /// </summary>
+    private void ShowWordCount()
+    {
+        string text = new TextRange(Editor.Document.ContentStart, Editor.Document.ContentEnd).Text;
+        int words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                        .Count(w => w.Any(char.IsLetterOrDigit));
+        string count = $"{words.ToString("N0", CultureInfo.InvariantCulture)} {(words == 1 ? "word" : "words")}";
+        string shown = words == 0 ? ""
+            : $"{count}  ·  {Math.Max(1, (int)Math.Round(words / 200.0))} min read";
+        // Against the kept full text, not the block's: on a narrow window the
+        // block shows the short one, and would never match.
+        if (shown == _wordsFull)
+            return;
+
+        // Both kept: FitStatus shows the short one when the line is narrow.
+        _wordsFull = shown;
+        _wordsShort = words == 0 ? "" : count;
+        // The card, not just the text: an empty card would sit on the line.
+        WordCountPill.Visibility = words == 0 ? Visibility.Collapsed : Visibility.Visible;
+        // The path shares the line with it - see FitStatus.
+        FitStatus();
+    }
+
     private void Editor_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {
-        if (_loading)
+        // Before the loading check: a note being put in the editor needs its
+        // count as much as one being typed.
+        QueueWordCount();
+        // At once, not with the count: the hint must go with the first key.
+        ShowPlaceholder();
+
+        if (_loading || _dressing)
             return;
 
         // The line being typed on, laid out as a to-do item if it has become
@@ -1937,7 +2797,11 @@ public partial class NotesWindow : PanelWindow
         if (!_tidying && Editor.CaretPosition.Paragraph is { } line)
         {
             _tidying = true;
-            try { Checklist.Tidy(line); }
+            try
+            {
+                Checklist.Tidy(line);
+                UndressTypedDivider(line);
+            }
             finally { _tidying = false; }
         }
 
@@ -2241,13 +3105,13 @@ public partial class NotesWindow : PanelWindow
     // session they were written in: opening month-old notes says how old they
     // are, which is the first thing worth knowing about them.
 
-    /// <summary>Opened from their file: "Loaded successfully · last saved 19 Oct, 02:52:03".</summary>
+    /// <summary>Opened from their file: "Loaded successfully · Last saved: 19 Oct 2026 at 02:52:03".</summary>
     private string LoadedText(string game)
         => _store.LastSaved(game) is DateTime when
-            ? $"Loaded successfully  ·  last saved {When(when)}"
+            ? $"Loaded successfully  ·  Last saved: {When(when)}"
             : "Loaded successfully";
 
-    /// <summary>Just written: "Saved successfully · 20 Oct, 01:14:07".</summary>
+    /// <summary>Just written: "Saved successfully · 20 Oct 2026 at 01:14:07".</summary>
     private static string SavedNowText() => $"Saved successfully  ·  {When(DateTime.Now)}";
 
     /// <summary>
@@ -2261,18 +3125,19 @@ public partial class NotesWindow : PanelWindow
             return "Unsaved changes…";
 
         return _store.LastSaved(_currentGame) is DateTime when
-            ? $"All changes saved  ·  last saved {When(when)}"
+            ? $"All changes saved  ·  Last saved: {When(when)}"
             : "New notes  ·  nothing saved yet";
     }
 
     /// <summary>
-    /// "19 Oct, 02:52:03". Always with the day, since a window left open
-    /// overnight would otherwise show yesterday's save as today's; the year
-    /// only once it isn't this one.
+    /// "19 Oct 2026 at 02:52:03". Always with the day, since a window left
+    /// open overnight would otherwise show yesterday's save as today's. Always
+    /// with the year too: without it a note saved last December read as if
+    /// it were this year's, and "at" rather than a comma so the date and the
+    /// time don't run together.
     /// </summary>
     private static string When(DateTime when)
-        => when.ToString(when.Year == DateTime.Today.Year ? "d MMM, HH:mm:ss" : "d MMM yyyy, HH:mm",
-                         CultureInfo.InvariantCulture);
+        => when.ToString("d MMM yyyy 'at' HH:mm:ss", CultureInfo.InvariantCulture);
 
     /// <summary>The message is about something that went wrong - drawn in the warning colour.</summary>
     private bool _statusProblem;
@@ -2304,12 +3169,16 @@ public partial class NotesWindow : PanelWindow
     /// <summary>The label before every message.</summary>
     private const string StatusLabel = "Status:  ";
 
+    /// <summary>The status cards' accent rim, kept so a cleared problem can put it back - see ApplyTheme.</summary>
+    private Brush? _pillRim;
+
     /// <summary>
-    /// The space the path button takes besides the path itself: its padding,
-    /// the folder icon and the ↗, with their margins. Measured from the button
-    /// once it has been laid out; this is only the first guess.
+    /// The word count in full ("412 words · 2 min read") and short ("412
+    /// words"), with the card's fixed width for each - see ShowWordCount and
+    /// ApplyTheme. FitStatus picks the short one on a narrow window.
     /// </summary>
-    private double _pathChrome = 40;
+    private string _wordsFull = "", _wordsShort = "";
+    private double _wordsFullWidth, _wordsShortWidth;
 
     /// <summary>
     /// Writes the status line at the width it has: the state, then the path
@@ -2324,23 +3193,56 @@ public partial class NotesWindow : PanelWindow
         string path = _store.PathFor(_currentGame);
         PathButton.ToolTip = path + "\nShow it in Explorer.";
 
-        // "Status:" dim, the message a shade brighter - or in the warning
-        // colour when something went wrong.
-        StatusText.Inlines.Clear();
-        // Spelt out: this window has a Run method of its own, for the toolbar.
-        StatusText.Inlines.Add(new System.Windows.Documents.Run(StatusLabel) { Foreground = _theme.Header });
-        StatusText.Inlines.Add(new System.Windows.Documents.Run(_statusState)
+        // "Status:" in the label grey, the message in the notes' own text
+        // colour - or the warning colour when something went wrong. A step
+        // brighter each than they were: in the header grey and label grey the
+        // line was hard to read at a glance.
+        // Written by a helper: a narrow line writes it again without the label.
+        void WriteState(bool label)
         {
-            Foreground = _statusProblem ? _theme.Warn : _theme.Label,
-        });
+            StatusText.Inlines.Clear();
+            // Spelt out: this window has a Run method of its own, for the toolbar.
+            if (label)
+                StatusText.Inlines.Add(new System.Windows.Documents.Run(StatusLabel) { Foreground = _theme.Label });
+            StatusText.Inlines.Add(new System.Windows.Documents.Run(_statusState)
+            {
+                Foreground = _statusProblem ? _theme.Warn : _theme.NotesText,
+            });
+        }
+        WriteState(label: true);
+        // The whole message on hover, since a narrow line trims it.
+        StatusPill.ToolTip = string.IsNullOrEmpty(_statusState) ? null : _statusState;
+        // The dot says the same as the text's colour, readable without reading.
+        StatusDot.Fill = _statusProblem ? _theme.Warn : _theme.Normal;
+        // A problem rims the card in the warning colour too, so it stands out
+        // from the calm accent rims beside it. Null before the first theme.
+        StatusPill.BorderBrush = _statusProblem ? _theme.Warn : _pillRim;
 
-        if (PathButton.ActualWidth > 0 && PathText.ActualWidth > 0)
-            _pathChrome = PathButton.ActualWidth - PathText.ActualWidth;
+        // The word count in full to start with; shortened below if need be.
+        bool hasWords = _wordsFull.Length > 0;
+        WordCountText.Text = _wordsFull;
+        WordCountPill.MinWidth = _wordsFullWidth;
+        WordCountPill.ToolTip = null;
 
-        // Measured rather than read from the text's ActualWidth: the state was
-        // only just set, and the layout hasn't caught up with it yet.
-        double room = StatusBar.ActualWidth - Width(StatusLabel + _statusState, StatusText)
-                      - PathButton.Margin.Left - PathButton.Margin.Right - _pathChrome;
+        // The cards measured whole - margins, padding, rim and all - rather
+        // than worked out from their strings, which came out a few pixels
+        // short and cut the last letters off ("1 min reac"). Measured, not
+        // read from ActualWidth: the text was only just set, and the layout
+        // hasn't caught up with it yet.
+        static double Measured(FrameworkElement e)
+        {
+            e.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return e.DesiredSize.Width;
+        }
+
+        // The path card's width with the folder alone - what it shrinks to
+        // last - so the path itself gets what is left after that.
+        PathText.Visibility = Visibility.Collapsed;
+        double pathIcon = Measured(PathPill);
+        double status = Measured(StatusPill);
+        double words = hasWords ? Measured(WordCountPill) : 0;
+        double avail = StatusBar.ActualWidth;
+        double room = avail - status - words - pathIcon;
 
         string root = Path.GetPathRoot(path) ?? "";
         string[] folders = (Path.GetDirectoryName(path) ?? "")[root.Length..]
@@ -2356,9 +3258,28 @@ public partial class NotesWindow : PanelWindow
 
         PathText.Text = text;
 
-        // Still too wide with every folder gone: TextTrimming cuts the rest -
-        // which needs a limit, since a StackPanel would otherwise let it run on.
-        PathText.MaxWidth = laidOut ? Math.Max(0, room) : double.PositiveInfinity;
+        // Narrowed step by step, the least useful part first, so every card
+        // stays on the line: the path when not even its file name fits (the
+        // folder still opens it, the path is on hover), then the "Status:"
+        // label the dot already stands for, then the reading time. What is
+        // still too wide after that is the state's own text, which its star
+        // column trims to "…" - see the XAML.
+        bool pathFits = !laidOut || Width(text, PathText) <= room;
+        PathText.Visibility = pathFits ? Visibility.Visible : Visibility.Collapsed;
+        if (laidOut && !pathFits)
+        {
+            if (status + words + pathIcon > avail)
+            {
+                WriteState(label: false);
+                status = Measured(StatusPill);
+            }
+            if (hasWords && status + words + pathIcon > avail)
+            {
+                WordCountText.Text = _wordsShort;
+                WordCountPill.MinWidth = _wordsShortWidth;
+                WordCountPill.ToolTip = _wordsFull;   // the reading time on hover
+            }
+        }
 
         static double Width(string s, TextBlock font) => new FormattedText(
             s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
@@ -2495,6 +3416,60 @@ public partial class NotesWindow : PanelWindow
             {
                 // Through the click handler so the picker starts on the selection's colour.
                 MoreColors_Click(MoreColorsButton, new RoutedEventArgs());
+                e.Handled = true;
+                return;
+            }
+            // H for highlight, beside C for colour.
+            if (e.Key == Key.H)
+            {
+                ToggleHighlight();
+                e.Handled = true;
+                return;
+            }
+        }
+
+        // Ctrl+Space, as in Word. Ahead of the editor, whose own Ctrl+Space
+        // reset would take links - and so screenshots - out with it.
+        if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            ClearFormatting();
+            e.Handled = true;
+            return;
+        }
+
+        // Tab indents where a tab character would be no use: a list item
+        // (down a level), or several lines selected (which Tab would replace
+        // with a tab). Shift+Tab undoes either, and outdents an indented
+        // line. A plain Tab in a line of text is still a tab. To-do items are
+        // left out: their indent is their layout, and Checklist puts it back.
+        if (e.Key == Key.Tab && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift
+            && Editor.Selection.Start.Paragraph is { } tabbed
+            && !Checklist.IsItem(tabbed, out _, out _, out _))
+        {
+            bool shift = Keyboard.Modifiers == ModifierKeys.Shift;
+            bool inList = tabbed.Parent is ListItem;
+
+            // A whole-line selection - a triple-click, or Shift+Down from the
+            // start of a line - ends at the start of the next line, which made
+            // that line count as selected too: Tab indented two lines. The
+            // selection is drawn back to the end of the last line really in
+            // it, and still counts as lines rather than text, so Tab indents
+            // the one line instead of replacing it with a tab.
+            bool wholeLines = false;
+            var selection = Editor.Selection;
+            if (!selection.IsEmpty
+                && selection.End.Paragraph is { } after && after != tabbed
+                && selection.End.CompareTo(after.ContentStart) <= 0
+                && selection.End.GetNextInsertionPosition(LogicalDirection.Backward) is { } lineEnd)
+            {
+                selection.Select(selection.Start, lineEnd);
+                wholeLines = true;
+            }
+
+            bool severalLines = wholeLines || selection.End.Paragraph is { } end && end != tabbed;
+            if (inList || severalLines || shift && tabbed.Margin.Left > 0)
+            {
+                Run(shift ? EditingCommands.DecreaseIndentation : EditingCommands.IncreaseIndentation);
                 e.Handled = true;
                 return;
             }
@@ -3341,7 +4316,13 @@ public partial class NotesWindow : PanelWindow
         // file, and a network one must not be - see LocalPictureFile.
         if (PictureLinkAt(e.GetPosition(Editor)) is not { NavigateUri: { } uri }
             || NotesPictures.LocalPictureFile(uri) is not { } path)
-            return;   // text, or a picture that isn't a screenshot: the editor's own menu
+        {
+            // Text: suggestions if the word is misspelt - handled, so the
+            // editor's own menu doesn't open over it - else the editor's menu.
+            if (ShowSpellingMenu(e.GetPosition(Editor)))
+                e.Handled = true;
+            return;
+        }
 
         // Handled, so the editor's menu doesn't open as well.
         e.Handled = true;
@@ -3543,6 +4524,7 @@ public partial class NotesWindow : PanelWindow
         // named it is gone, so this is what says whose notes these are.
         TitleText.Foreground = _theme.NotesText;
         TitleText.FontSize = UiTheme.PanelFontSize + 4;
+        FitTitle();   // a new font size changes whether the name fits
         NoteDetail.FontSize = Math.Max(9, UiTheme.PanelFontSize - 3);
 
         // The rows carry their colours, so a theme change needs them made again.
@@ -3560,12 +4542,31 @@ public partial class NotesWindow : PanelWindow
         // binding to the button's colour has nothing to find.
         SearchIcon.Stroke = _theme.Label;
         SearchPlaceholder.Foreground = _theme.Header;
-        StatusText.Foreground = _theme.Header;
-        StatusText.FontSize = Math.Max(9, UiTheme.PanelFontSize - 3);
+        StatusText.Foreground = _theme.Label;
+        // Two points under the window's text, not three: at three the line
+        // was small as well as dim, and hard to read.
+        StatusText.FontSize = Math.Max(9, UiTheme.PanelFontSize - 2);
 
         // The path the same size as the state beside it. Its colour is left to
         // ToolButton, so it lights up on hover like every other button.
         PathButton.FontSize = StatusText.FontSize;
+        // Its colour is set with the status cards below.
+        WordCountText.FontSize = StatusText.FontSize;
+        // One width for every note, wide enough for a long one: sized to its
+        // text, the card grew and shrank as games were switched ("1 word" next
+        // to "1,234 words") and pushed the path about. Measured in the card's
+        // own font so it follows the font size; a note past this still grows
+        // it rather than cutting the count off.
+        // Both forms measured: FitStatus shows the short one, at its own fixed
+        // width, when the line is narrow.
+        _wordsFullWidth = CardWidth("9,999 words  ·  50 min read");
+        _wordsShortWidth = CardWidth("9,999 words");
+        double CardWidth(string widest) => Math.Ceiling(new FormattedText(
+                widest, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                new Typeface(WordCountText.FontFamily, WordCountText.FontStyle, WordCountText.FontWeight, WordCountText.FontStretch),
+                WordCountText.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip).Width)
+            + WordCountPill.Padding.Left + WordCountPill.Padding.Right + 2;   // + the 1 px rim each side
+        SetUpHighlighter();   // a light theme needs the light set of colours
         FitStatus();   // a new font size changes what fits
 
         // The panel's shade at a few percent rather than fixed greys, like the
@@ -3574,9 +4575,83 @@ public partial class NotesWindow : PanelWindow
         // cards, so the notes - the one thing here that is read - stay the
         // calmest surface.
         var card = _theme.Shade(0x0E);
-        ToolbarCard.Background = Opaque(card);
         SessionStrip.Background = card;
+        // The toolbar in the game list's dress: a glow of the accent at the
+        // top fading into the plain card, and a thin accent rim. Still opaque
+        // at both ends, the reason it was opaque before; the accent is mixed
+        // in here rather than laid over it. Fainter than the status cards -
+        // this is a whole row of buttons, and a strong tint would drown them.
+        var accent = _theme.AccentColor;
+        // Opaque hands back anything but a plain colour unchanged; the window
+        // colour then, rather than a cast that would throw on a theme change.
+        var cardColor = Opaque(card) is SolidColorBrush solidCard ? solidCard.Color : _theme.WindowColor;
+        var toolbarFill = new LinearGradientBrush(Mix(cardColor, accent, 0x1C / 255.0), cardColor, 90);
+        toolbarFill.Freeze();
+        ToolbarCard.Background = toolbarFill;
+        ToolbarCard.BorderBrush = _theme.AccentAt(0x40);
+        // The header's wash: the list's open-note wash, but fading all the
+        // way out, so the buttons at the right sit on the plain window.
+        var headerWash = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(0x40, accent.R, accent.G, accent.B), 0),
+                new GradientStop(Color.FromArgb(0x10, accent.R, accent.G, accent.B), 0.45),
+                new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 0.75),
+            },
+            new Point(0, 0), new Point(1, 0));
+        headerWash.Freeze();
+        HeaderWash.Background = headerWash;
+        // Tip boxes, dividers and code in the new accent and the right ground
+        // for a light or dark theme.
+        // Flagged, and as one change, so TextChanged - raised when the change
+        // ends - sees the flag and doesn't take it for an edit; see _dressing.
+        if (Editor.Document is { } shown)
+        {
+            _dressing = true;
+            Editor.BeginChange();
+            try { DressBlocks(shown); }
+            finally
+            {
+                Editor.EndChange();
+                _dressing = false;
+            }
+        }
+        // The status line's cards in the accent rather than the plain shade:
+        // grey on grey they were hard to tell from the window. A faint wash of
+        // the accent, stronger at the top like light on a key, and a thin
+        // accent rim, so they follow whatever accent the theme has.
+        var pillFill = new LinearGradientBrush(
+            Color.FromArgb(0x30, _theme.AccentColor.R, _theme.AccentColor.G, _theme.AccentColor.B),
+            Color.FromArgb(0x10, _theme.AccentColor.R, _theme.AccentColor.G, _theme.AccentColor.B),
+            90);
+        pillFill.Freeze();
+        _pillRim = _theme.AccentAt(0x60);
+        foreach (var pill in new[] { StatusPill, WordCountPill, PathPill })
+        {
+            pill.Background = pillFill;
+            // The rim's thickness is in the XAML, not set here: set here, after
+            // FitStatus above had measured the cards, each grew 2 px past its
+            // measure and the word count card was squeezed, its right rim cut.
+            pill.BorderBrush = _pillRim;
+        }
+        // FitStatus ran above, before the rim existed: keep a shown problem's
+        // warning rim rather than painting over it with the calm one.
+        if (_statusProblem)
+            StatusPill.BorderBrush = _theme.Warn;
+        // The count in the bright accent: it is the one figure on the line.
+        WordCountText.Foreground = _theme.AccentLit;
         Page.Background = _theme.Shade(0x08);
+        // A new brush per theme, so the rim takes the new accent at once
+        // rather than fading over from the old one.
+        _pageRim = new SolidColorBrush();
+        Page.BorderBrush = _pageRim;
+        FitPageRim(animate: false);
+        // In the notes' own font, size and spacing, so the hint sits exactly
+        // where the first line will; dimmed like the search box's hint.
+        EditorPlaceholder.FontFamily = new FontFamily(NotesFontFamily);
+        EditorPlaceholder.FontSize = DefaultTextSize;
+        EditorPlaceholder.LineHeight = TextLineHeight;
+        EditorPlaceholder.Foreground = _theme.Header;
         SessionHeading.Foreground = _theme.Section;
         SessionHeading.FontSize = Math.Max(9, UiTheme.PanelFontSize - 2.5);
         // Inherited by the summary's items: it is a WrapPanel now, which has
@@ -3721,7 +4796,9 @@ public partial class NotesWindow : PanelWindow
 
         TextBlock Item(params Run[] runs)
         {
-            var item = new TextBlock { Margin = new Thickness(0, 0, 14, 0) };
+            // Trimmed: an item wider than the whole line - on a very narrow
+            // window - ends in "…" rather than being cut off mid-letter.
+            var item = new TextBlock { Margin = new Thickness(0, 0, 14, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             item.Inlines.AddRange(runs);
             SessionText.Children.Add(item);
             return item;
@@ -3729,8 +4806,12 @@ public partial class NotesWindow : PanelWindow
         Run Figure(string text) => new(text) { FontWeight = FontWeights.SemiBold };
         Run Words(string text) => new(text) { Foreground = _theme.Label };
 
-        Item(new Run(session.Start.ToString("ddd d MMM", CultureInfo.InvariantCulture)),
-             Words($"  {session.Start:HH:mm}–{session.End:HH:mm}"));
+        // The date and its times as two items, not one: as one, a narrow
+        // window couldn't move the times down and cut them off after "20".
+        // The date's own gap kept small, so on a wide line the pair still
+        // reads as one "Fri 4 Dec  20:14–23:50".
+        Item(new Run(session.Start.ToString("ddd d MMM", CultureInfo.InvariantCulture))).Margin = new Thickness(0, 0, 8, 0);
+        Item(Words($"{session.Start:HH:mm}–{session.End:HH:mm}"));
         Item(Figure(SessionRecord.Describe(session.Length)));
 
         if (session.AverageFps is double fps)
@@ -3820,6 +4901,87 @@ public partial class NotesWindow : PanelWindow
         _cardSession = session;
         SessionText.ToolTip = string.Empty;
         SessionPeaks.ToolTip = string.Empty;
+        FitSession();   // new items may be wider than the last session's
+    }
+
+    /// <summary>
+    /// The note's name in the header, or the game's icon when the name won't
+    /// fit whole: trimmed, a long name on a narrow window came down to a lone
+    /// "…". The name moves to the tooltip. Run on every width change and new name.
+    /// </summary>
+    private void FitTitle()
+    {
+        // Not laid out yet: leave the name, the SizeChanged to come fits it.
+        if (TitleCell.ActualWidth <= 0)
+            return;
+
+        static double Measured(FrameworkElement e)
+        {
+            e.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return e.DesiredSize.Width;
+        }
+
+        // The room as if the "Last 4 Dec…" detail were showing, whether it is
+        // or not: hiding it widens this cell, and judging from the cell alone
+        // would then show it again, narrow the cell, hide it... - a flicker.
+        // Shown to be measured: a collapsed element measures as nothing. The
+        // same for the icon below; both are set for real at the end.
+        bool hasDetail = NoteDetail.Text.Length > 0;
+        double cell = TitleCell.ActualWidth;
+        if (hasDetail && NoteDetail.Visibility != Visibility.Visible)
+        {
+            NoteDetail.Visibility = Visibility.Visible;
+            cell -= Measured(NoteDetail);   // margin included
+        }
+
+        // Measured at full width - the block may be trimmed right now. Half a
+        // pixel's grace, so rounding can't flip a name that just fits.
+        double name = Measured(TitleText);
+        TitleIcon.Visibility = Visibility.Visible;
+        double icon = Measured(TitleIcon);
+        bool fits = name <= cell + 0.5;
+        // The icon cut off is no better than "…": the detail beside it gives
+        // way first, to the tooltip, so the icon always has its room.
+        bool detailShown = hasDetail && (fits || icon <= cell + 0.5);
+
+        NoteDetail.Visibility = detailShown ? Visibility.Visible : Visibility.Collapsed;
+        TitleText.Visibility = fits ? Visibility.Visible : Visibility.Hidden;
+        TitleIcon.Visibility = fits ? Visibility.Collapsed : Visibility.Visible;
+        TitleCell.ToolTip = fits ? null
+                          : detailShown || !hasDetail ? TitleText.Text
+                          : TitleText.Text + "\n" + NoteDetail.Text;
+    }
+
+    /// <summary>
+    /// Shrinks ALL SESSIONS to its clock when the line is too narrow for the
+    /// widest of the summary's items beside it - the same give-way as the
+    /// status line's cards, so the date and figures keep the room and aren't
+    /// cut. Its name stays in the tooltip. Run on every width change.
+    /// </summary>
+    private void FitSession()
+    {
+        // The heading's column comes from the layout - it is shared with the
+        // section names below - so nothing to fit until there is one.
+        double heading = SessionFoldStrip.ColumnDefinitions[0].ActualWidth;
+        if (SessionStrip.ActualWidth <= 0 || heading <= 0)
+            return;
+
+        static double Measured(FrameworkElement e)
+        {
+            e.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return e.DesiredSize.Width;
+        }
+
+        // With the label, then judged: measured each time, not remembered,
+        // since the font size can change with the settings.
+        AllSessionsLabel.Visibility = Visibility.Visible;
+        double button = Measured(AllSessionsButton);
+        double widest = SessionText.Children.OfType<FrameworkElement>().Select(Measured).DefaultIfEmpty(0).Max();
+        double room = SessionStrip.ActualWidth - SessionStrip.Padding.Left - SessionStrip.Padding.Right
+                      - SessionStrip.BorderThickness.Left - SessionStrip.BorderThickness.Right
+                      - heading - button;
+        if (widest > room)
+            AllSessionsLabel.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>
@@ -4523,7 +5685,14 @@ public partial class NotesWindow : PanelWindow
         // line like every other card, not a lone name.
         public string? IconToolTip => !Folded ? null : $"{Name}\n{(string.IsNullOrEmpty(Detail) ? "Click to open its notes." : Detail)}";
 
-        public Visibility HeadingVisibility => IsHeading ? Visibility.Visible : Visibility.Collapsed;
+        /// <summary>
+        /// The line under General. A heading underneath, so the mouse and the
+        /// arrow keys pass it by and nothing can select it, without its words.
+        /// </summary>
+        public bool IsDivider { get; init; }
+        public Visibility DividerVisibility => IsDivider ? Visibility.Visible : Visibility.Collapsed;
+
+        public Visibility HeadingVisibility => IsHeading && !IsDivider ? Visibility.Visible : Visibility.Collapsed;
         public Visibility RowVisibility => IsHeading ? Visibility.Collapsed : Visibility.Visible;
         public Visibility DetailVisibility => string.IsNullOrEmpty(Detail) ? Visibility.Collapsed : Visibility.Visible;
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -186,13 +187,21 @@ internal sealed class TopmostGuard
         }
     }
 
-    /// <summary>The window last raised past, how often in a row, and since when.</summary>
-    private IntPtr _raisedPast;
-    private int _raises;
-    private DateTime _raisesSince;
+    /// <summary>
+    /// Per window raised past: how often, since when, and - for one that keeps
+    /// putting itself back over this one - until when it is given way to.
+    /// Per window, not one pair for the last: with two such windows over the
+    /// widget, the second reset the count and dropped the yield to the first,
+    /// so the yield never held and the flicker it was written for came back.
+    /// </summary>
+    private readonly System.Collections.Generic.Dictionary<IntPtr, RaiseRecord> _raised = [];
 
-    /// <summary>Given way to until then: a window that keeps putting itself back over this one.</summary>
-    private DateTime _yieldUntil;
+    private sealed class RaiseRecord
+    {
+        public int Raises;
+        public DateTime Since;
+        public DateTime YieldUntil;
+    }
 
     private const int MostWindowsAbove = 64;
     private const int RaisesBeforeYielding = 5;
@@ -218,21 +227,34 @@ internal sealed class TopmostGuard
     private bool MayRaisePast(IntPtr other)
     {
         var now = DateTime.UtcNow;
-        if (other == _raisedPast && now < _yieldUntil)
-            return false;
 
-        if (other != _raisedPast || now - _raisesSince > RaiseWindow)
+        // Windows that have neither counted nor been yielded to lately are
+        // forgotten, so closed windows' handles don't pile up over a long run.
+        // Only past a few: the usual case is one window or none.
+        if (_raised.Count > 8)
         {
-            _raisedPast = other;
-            _raises = 0;
-            _raisesSince = now;
+            foreach (var stale in _raised.Where(r => now >= r.Value.YieldUntil && now - r.Value.Since > RaiseWindow)
+                                         .Select(r => r.Key).ToList())
+                _raised.Remove(stale);
         }
 
-        if (++_raises > RaisesBeforeYielding)
+        if (!_raised.TryGetValue(other, out var record))
+            _raised[other] = record = new RaiseRecord { Since = now };
+
+        if (now < record.YieldUntil)
+            return false;
+
+        if (now - record.Since > RaiseWindow)
         {
-            _yieldUntil = now + YieldFor;
-            _raises = 0;
-            _raisesSince = _yieldUntil;   // counting starts afresh once the minute is up
+            record.Raises = 0;
+            record.Since = now;
+        }
+
+        if (++record.Raises > RaisesBeforeYielding)
+        {
+            record.YieldUntil = now + YieldFor;
+            record.Raises = 0;
+            record.Since = record.YieldUntil;   // counting starts afresh once the minute is up
             return false;
         }
 

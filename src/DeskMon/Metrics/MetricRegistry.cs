@@ -53,8 +53,12 @@ public static class MetricRegistry
         )
         {
             // A pulse line: load is activity over time, and this is the shape
-            // everyone already reads as "activity".
-            Icon = "M0.5,6 H3 L4.5,2 L6.5,9.5 L8,5 H10.5",
+            // everyone already reads as "activity". Shaded under the line like
+            // an area chart over a baseline, with the peak lit as a solid dot.
+            // On the 16 grid, straight lines on half pixels - see SectionRow.IconSize.
+            Icon = "M0.5,8.5 H4.5 L6.5,2.5 L9.5,12.5 L11.5,7.5 H15.5 M0.5,14.5 H15.5",
+            IconShade = "M0.5,8.5 H4.5 L6.5,2.5 L9.5,12.5 L11.5,7.5 H15.5 V14.5 H0.5 Z",
+            IconFill = "M5,2.5 A1.5,1.5 0 1 1 8,2.5 A1.5,1.5 0 1 1 5,2.5 Z",
             Tooltip = "How hard the PC is working right now.",
         },
 
@@ -95,9 +99,15 @@ public static class MetricRegistry
                        AlertName: "GPU temperature")
         )
         {
-            // A thermometer: rounded tube, bulb at the foot, and the column
-            // inside it.
-            Icon = "M4,6.4 V2 A1.5,1.5 0 0 1 7,2 V6.4 A2.6,2.6 0 1 1 4,6.4 Z M5.5,4 V8",
+            // A thermometer: rounded tube, bulb at the foot, and a scale
+            // beside it. The glass faintly shaded; the mercury - bulb and
+            // column - solid, the part the eye reads as "temperature".
+            // F1 on the mercury: the column and the bulb overlap, and the
+            // default even-odd fill would cut the overlap out.
+            Icon = "M4.5,9.2 V3 A2.5,2.5 0 0 1 9.5,3 V9.2 A3.4,3.4 0 1 1 4.5,9.2 Z " +
+                   "M11.5,2.5 H14 M11.5,5.5 H13 M11.5,8.5 H14",
+            IconShade = "M4.5,9.2 V3 A2.5,2.5 0 0 1 9.5,3 V9.2 A3.4,3.4 0 1 1 4.5,9.2 Z",
+            IconFill = "F1 M6,4.5 H8 V11 H6 Z M4.8,11.5 A2.2,2.2 0 1 1 9.2,11.5 A2.2,2.2 0 1 1 4.8,11.5 Z",
             Tooltip = "How hot the processor and graphics card are running.",
         },
 
@@ -174,13 +184,18 @@ public static class MetricRegistry
             OnlyWhileGaming = true,
             Tooltip = "How the running game is doing, measured while it plays - with its name and how long you have played it.",
 
-            // A gamepad: body, a d-pad on the left, two buttons on the right.
-            // The buttons are tiny circles, which the stroke fills in to dots -
-            // not zero-length lines, which WPF may skip drawing altogether.
-            Icon = "M2.5,3 H8.5 A2,2 0 0 1 10.5,5 V7 A2,2 0 0 1 8.5,9 H2.5 A2,2 0 0 1 0.5,7 V5 A2,2 0 0 1 2.5,3 Z " +
-                   "M3,4.8 V7.2 M1.8,6 H4.2 " +
-                   "M7,5.3 A0.4,0.4 0 1 1 7.8,5.3 A0.4,0.4 0 1 1 7,5.3 " +
-                   "M8.2,6.8 A0.4,0.4 0 1 1 9,6.8 A0.4,0.4 0 1 1 8.2,6.8",
+            // A gamepad: a body with grips that hang down, shoulder buttons,
+            // a d-pad on the left and two buttons on the right. The body
+            // faintly shaded, the buttons solid - circles, not zero-length
+            // lines, which WPF may skip drawing altogether.
+            Icon = "M4.5,4.5 H11.5 C13.8,4.5 15,6 15.2,8.7 C15.4,11.8 14.5,13.5 13,13.5 C11.8,13.5 11.3,12.3 10.6,11.5 " +
+                   "H5.4 C4.7,12.3 4.2,13.5 3,13.5 C1.5,13.5 0.6,11.8 0.8,8.7 C1,6 2.2,4.5 4.5,4.5 Z " +
+                   "M3.5,2.5 H5.5 M10.5,2.5 H12.5 " +
+                   "M4.5,6.5 V10.5 M2.5,8.5 H6.5",
+            IconShade = "M4.5,4.5 H11.5 C13.8,4.5 15,6 15.2,8.7 C15.4,11.8 14.5,13.5 13,13.5 C11.8,13.5 11.3,12.3 10.6,11.5 " +
+                        "H5.4 C4.7,12.3 4.2,13.5 3,13.5 C1.5,13.5 0.6,11.8 0.8,8.7 C1,6 2.2,4.5 4.5,4.5 Z",
+            IconFill = "M9.8,7.2 A1,1 0 1 1 11.8,7.2 A1,1 0 1 1 9.8,7.2 Z " +
+                       "M11.4,9.6 A1,1 0 1 1 13.4,9.6 A1,1 0 1 1 11.4,9.6 Z",
         },
 
         // Every drive together: how fast it is reading and writing, from the
@@ -203,8 +218,12 @@ public static class MetricRegistry
                        AlertName: "Disk space")
         )
         {
-            // A drive: a flat box with its activity light.
-            Icon = "M0.5,3.5 H10.5 V8.5 H0.5 Z M8,6 H8.6",
+            // A drive: a flat box with rounded corners, two label lines, and
+            // its activity light lit solid. The case faintly shaded.
+            Icon = "M2.5,4.5 H13.5 A2,2 0 0 1 15.5,6.5 V10.5 A2,2 0 0 1 13.5,12.5 H2.5 A2,2 0 0 1 0.5,10.5 V6.5 A2,2 0 0 1 2.5,4.5 Z " +
+                   "M3,7.5 H8 M3,9.5 H6.5",
+            IconShade = "M2.5,4.5 H13.5 A2,2 0 0 1 15.5,6.5 V10.5 A2,2 0 0 1 13.5,12.5 H2.5 A2,2 0 0 1 0.5,10.5 V6.5 A2,2 0 0 1 2.5,4.5 Z",
+            IconFill = "M10.7,8.5 A1.3,1.3 0 1 1 13.3,8.5 A1.3,1.3 0 1 1 10.7,8.5 Z",
             Tooltip = "How busy the drives are and how much room is left on them.",
         },
 
@@ -225,8 +244,11 @@ public static class MetricRegistry
                        AlertName: "Ping")
         )
         {
-            // Two arrows, down and up.
-            Icon = "M3,1 V9.5 M0.8,7.3 L3,9.5 L5.2,7.3 M8,10 V1.5 M5.8,3.7 L8,1.5 L10.2,3.7",
+            // Two arrows, down and up, with solid heads, and a faint lane
+            // behind each shaft.
+            Icon = "M4.5,1 V10.5 M1.5,10.5 L4.5,14.5 L7.5,10.5 Z M11.5,15 V5.5 M8.5,5.5 L11.5,1.5 L14.5,5.5 Z",
+            IconShade = "M3,1 H6 V10.5 H3 Z M10,5.5 H13 V15 H10 Z",
+            IconFill = "M1.5,10.5 L4.5,14.5 L7.5,10.5 Z M8.5,5.5 L11.5,1.5 L14.5,5.5 Z",
             Tooltip = "How much the PC is downloading and uploading.",
         },
 

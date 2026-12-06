@@ -740,7 +740,9 @@ public partial class MainWindow : Window
             if (section.Metrics.Length == 0)
                 continue;   // an all-commented-out section shouldn't leave a stray title
 
-            var sectionRow = new SectionRow(section.Title, _theme, _settings, section.Icon, section.Tooltip);
+            // The shade and fill too, for the duotone icon - see MetricSection.
+            var sectionRow = new SectionRow(section.Title, _theme, _settings, section.Icon, section.Tooltip,
+                                            section.IconShade, section.IconFill);
             if (section.OnlyWhileGaming)
             {
                 _gameSections.Add(sectionRow);
@@ -3201,21 +3203,27 @@ public partial class MainWindow : Window
         VersionChip.Background = lit ? _theme.AccentAt(0x40) : Brushes.Transparent;
 
         // The clock: the time well above the rows' size so it is readable at a
-        // glance from across the desk, in the section colour. The day and date
-        // a point under the rows' size: at the version's size, and the date in
-        // the dim header colour, they were hard to read. Two lines of that
-        // still stay no taller than the time beside them. From the font
-        // setting rather than fixed, so it scales with the rest.
+        // glance from across the desk, in the section colour. The day, date and
+        // week half a point under the rows' size: at 1.5 under they were still
+        // hard to read, and two lines at this size stay no taller than the time
+        // beside them. From the font setting rather than fixed, so it scales
+        // with the rest.
         ClockAccent.Background = _theme.SectionAccent;
+        // The toolbar icons' shading, the same accent gradient as the section
+        // icons' so the two rows of icons match. A window resource the icon
+        // styles read dynamically, so a theme change recolours them in place.
+        Resources["Toolbar.IconFill"] = _theme.SectionAccent;
         ClockTime.Foreground = _theme.Section;
         ClockTime.FontSize = _settings.FontSize + 10;
-        double clockSmall = Math.Max(8, _settings.FontSize - 1.5);
+        double clockSmall = Math.Max(8, _settings.FontSize - 0.5);
         ClockDay.Foreground = _theme.Section;
         ClockDay.FontSize = clockSmall;
         // The labels' colour: brighter than the header grey, still a step
         // under the day's, so the day keeps leading.
         ClockDate.Foreground = _theme.Label;
         ClockDate.FontSize = clockSmall;
+        ClockWeek.Foreground = _theme.Label;
+        ClockWeek.FontSize = clockSmall;
     }
 
     /// <summary>Fires on each new minute - see UpdateClock.</summary>
@@ -3238,7 +3246,9 @@ public partial class MainWindow : Window
         // on Monday and week 1 holds the year's first Thursday. Not
         // Calendar.GetWeekOfYear, which gives the US count and is a week off
         // in some years, around New Year especially.
-        ClockDate.Text = $"{now.ToString("yyyy-MM-dd", culture)}  ·  Week {System.Globalization.ISOWeek.GetWeekOfYear(now)}";
+        // Date and week in their own blocks, at the two ends of the line.
+        ClockDate.Text = now.ToString("yyyy-MM-dd", culture);
+        ClockWeek.Text = $"Week {System.Globalization.ISOWeek.GetWeekOfYear(now)}";
 
         // A few milliseconds past the minute, so a timer that fires a hair
         // early still lands on the new one rather than showing the old again.
@@ -4458,6 +4468,10 @@ public partial class MainWindow : Window
             (entry.Item as IPanelRow)?.Refresh();
 
         _sessionsWindow?.RedrawChart();   // the bar gradient
+        // The notes' text width: nothing else tells the notes window, whose
+        // theme event only fires when the look changes. Cheap - it only sets
+        // a padding, and only when that differs - so every step of the drag.
+        _notes?.FitTextColumn();
 
         // Only when what decides visibility actually changed: this runs on
         // every keystroke in the settings window, and rebuilding the list

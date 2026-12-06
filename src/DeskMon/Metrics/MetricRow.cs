@@ -238,7 +238,6 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
     /// theme, light round dark text on a light one.
     /// </summary>
     public Brush InBarOutlineBrush => _theme.WindowAt(0xF0);
-
     /// <summary>The knob centred on the end of the fill, half of it past that end.</summary>
     public Thickness InBarKnobMargin => new(0, 0, -KnobSize / 2, 0);
 
@@ -312,19 +311,13 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
 
     /// <summary>
     /// Where the peak reached, as a tick on the bar: 2px wide, centred on the
-    /// spot, and kept inside the track so a full peak still shows.
+    /// spot, and kept inside the track so a full peak still shows. Within the
+    /// bar's height rather than poking past it - the taller tick drew the eye.
     /// </summary>
     public Thickness PeakMarkerMargin
         => _worst is double worst
-            ? new Thickness(Math.Clamp(Fraction(worst) * TrackWidth - 2, 0, Math.Max(0, TrackWidth - 4)), -2, 0, -2)
+            ? new Thickness(Math.Clamp(Fraction(worst) * TrackWidth - 1, 0, Math.Max(0, TrackWidth - 2)), 0, 0, 0)
             : default;
-
-    /// <summary>
-    /// The tick's thin dark edge, in the window colour: 1 px either side of
-    /// its 2 px core, so it stays crisp over the bright fill and the pale track
-    /// alike instead of melting into whichever is behind it.
-    /// </summary>
-    public Brush PeakMarkerEdgeBrush => _theme.WindowAt(0xE0);
 
     /// <summary>
     /// Only once there is a peak, with the bar showing and the setting on. Also
@@ -338,38 +331,48 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
 
     /// <summary>
     /// The tick's colour: the gradient's colour at the peak, ending in amber
-    /// or red if the peak crossed those levels, lightened part of the way to
-    /// white. It reads as part of the bar rather than a stray white mark, yet
-    /// stays brighter than the fill it may sit on. The heading colour when
-    /// there is no gradient.
+    /// or red if the peak crossed those levels, at partial alpha. It used to be
+    /// lightened toward white with a dark edge, which made it the brightest
+    /// thing on the row and distracted from the live value; faded, it reads as
+    /// a quiet mark that belongs to the bar. The label colour, likewise faded,
+    /// when there is no gradient - the heading colour was too bright too.
     /// </summary>
     public Brush PeakMarkerBrush
     {
         get
         {
+            const byte alpha = 0xA0;
             if (_theme.BarGradient is null || _worst is not double worst)
-                return _theme.Section;
+            {
+                Color label = _theme.Label is SolidColorBrush l ? l.Color : Colors.Gray;
+                return Cached(Color.FromArgb(alpha, label.R, label.G, label.B));
+            }
 
             Color start = _theme.BarGradientStart;
             Color end = _metric.Exceeds(worst, _metric.Crit) && _theme.Crit is SolidColorBrush crit ? crit.Color
                       : _metric.Exceeds(worst, _metric.Warn) && _theme.Warn is SolidColorBrush warn ? warn.Color
                       : _theme.BarGradientEnd;
             double at = Fraction(worst);
-            byte Tint(byte a, byte b) => (byte)Math.Round(Math.Min(255, (a + (b - a) * at) + (255 - (a + (b - a) * at)) * 0.45));
-            var colour = Color.FromRgb(Tint(start.R, end.R), Tint(start.G, end.G), Tint(start.B, end.B));
-
-            // The last brush again when the colour hasn't moved: this is read
-            // on every new peak, which a climbing reading sets every tick, and
-            // on every settings change - a new brush each time added up over
-            // a game for a tick that mostly looks the same.
-            if (_peakMarkerBrush is { } cached && cached.Color == colour)
-                return cached;
-
-            var brush = new SolidColorBrush(colour);
-            brush.Freeze();
-            _peakMarkerBrush = brush;
-            return brush;
+            byte Mix(byte a, byte b) => (byte)Math.Round(a + (b - a) * at);
+            return Cached(Color.FromArgb(alpha, Mix(start.R, end.R), Mix(start.G, end.G), Mix(start.B, end.B)));
         }
+    }
+
+    /// <summary>
+    /// The last brush again when the colour hasn't moved: the marker colour is
+    /// read on every new peak, which a climbing reading sets every tick, and
+    /// on every settings change - a new brush each time added up over a game
+    /// for a tick that mostly looks the same.
+    /// </summary>
+    private Brush Cached(Color colour)
+    {
+        if (_peakMarkerBrush is { } cached && cached.Color == colour)
+            return cached;
+
+        var brush = new SolidColorBrush(colour);
+        brush.Freeze();
+        _peakMarkerBrush = brush;
+        return brush;
     }
 
     /// <summary>The peak marker's last brush - see <see cref="PeakMarkerBrush"/>.</summary>

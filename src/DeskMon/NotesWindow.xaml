@@ -28,22 +28,58 @@
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />
                 <Setter Property="Template">
                     <Setter.Value>
+                        <!-- The open note marked by a bar of the accent at its
+                             left edge, glowing a little, over a wash of the
+                             accent that fades out to the right - where a flat
+                             block of accent sat behind the whole row and read
+                             heavy next to the faint hover. The bar sits over
+                             the row's own left edge, so it marks it folded too. -->
                         <ControlTemplate TargetType="ListBoxItem">
-                            <Border x:Name="Back" Background="Transparent" CornerRadius="6"
-                                    Margin="6,1" Padding="8,5">
-                                <ContentPresenter />
-                            </Border>
+                            <!-- The wash a layer of its own, switched on by the
+                                 trigger, rather than the trigger setting Back's
+                                 brush: a brush built from DynamicResources inside
+                                 a Setter can't be frozen with the style. -->
+                            <Grid Margin="6,1">
+                                <Border x:Name="Wash" CornerRadius="7" Visibility="Collapsed">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="{DynamicResource Theme.AccentColor.50}" Offset="0" />
+                                            <GradientStop Color="{DynamicResource Theme.AccentColor.14}" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <Border x:Name="Back" Background="Transparent" CornerRadius="7" Padding="9,6,8,6">
+                                    <ContentPresenter />
+                                </Border>
+                                <Border x:Name="Bar" Width="3" HorizontalAlignment="Left" Margin="0,7"
+                                        CornerRadius="1.5" Background="{DynamicResource Theme.Accent}"
+                                        Visibility="Collapsed">
+                                    <Border.Effect>
+                                        <DropShadowEffect ShadowDepth="0" BlurRadius="8" Opacity="0.9"
+                                                          Color="{DynamicResource Theme.AccentColor.80}" />
+                                    </Border.Effect>
+                                </Border>
+                            </Grid>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.14}" />
+                                    <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.0F}" />
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Accent.40}" />
+                                    <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="Wash" Property="Visibility" Value="Visible" />
+                                    <!-- No hover on top of the wash: it would grey it. -->
+                                    <Setter TargetName="Back" Property="Background" Value="Transparent" />
                                 </Trigger>
                                 <DataTrigger Binding="{Binding IsHeading}" Value="True">
                                     <Setter Property="IsHitTestVisible" Value="False" />
                                     <Setter Property="Focusable" Value="False" />
-                                    <Setter TargetName="Back" Property="Padding" Value="8,10,8,2" />
+                                    <Setter TargetName="Back" Property="Padding" Value="9,10,8,2" />
+                                </DataTrigger>
+                                <!-- After the heading's trigger, so it wins: the
+                                     line under General needs less room than a
+                                     heading's words. -->
+                                <DataTrigger Binding="{Binding IsDivider}" Value="True">
+                                    <Setter TargetName="Back" Property="Padding" Value="2,5,2,3" />
                                 </DataTrigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -57,6 +93,18 @@
                 <Grid>
                     <TextBlock Text="{Binding Name}" Visibility="{Binding HeadingVisibility}"
                                FontSize="{Binding SmallFontSize}" Foreground="{Binding NameBrush}" />
+                    <!-- The line under General: the same fading accent rule as
+                         under the NOTES heading, so General - not a game - reads
+                         as apart from the games below it, folded or not. -->
+                    <Border Height="1" Visibility="{Binding DividerVisibility}">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                <GradientStop Color="{DynamicResource Theme.AccentColor.14}" Offset="0" />
+                                <GradientStop Color="{DynamicResource Theme.AccentColor.70}" Offset="0.5" />
+                                <GradientStop Color="{DynamicResource Theme.AccentColor.14}" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
                     <!-- Folded to icons, the name moves to the tooltip and the
                          icon loses the gap it kept from the name. -->
                     <Grid Visibility="{Binding RowVisibility}" Background="Transparent" ToolTip="{Binding IconToolTip}"
@@ -88,6 +136,22 @@
                     </Grid>
                 </Grid>
             </DataTemplate>
+
+            <!-- The lines between the toolbar's groups: the list's fading
+                 accent rule turned upright, strongest in the middle, where a
+                 flat grey line looked like any other window's toolbar. One
+                 brush for all five; its stops follow the theme, so it is
+                 left unfrozen as a resource rather than built in a Setter. -->
+            <LinearGradientBrush x:Key="ToolbarRuleBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="{DynamicResource Theme.AccentColor.14}" Offset="0" />
+                <GradientStop Color="{DynamicResource Theme.AccentColor.80}" Offset="0.5" />
+                <GradientStop Color="{DynamicResource Theme.AccentColor.14}" Offset="1" />
+            </LinearGradientBrush>
+            <Style x:Key="ToolbarRule" TargetType="Border">
+                <Setter Property="Width" Value="1" />
+                <Setter Property="Margin" Value="5,4" />
+                <Setter Property="Background" Value="{StaticResource ToolbarRuleBrush}" />
+            </Style>
         </ResourceDictionary>
     </ui:PanelWindow.Resources>
 
@@ -117,10 +181,29 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <!-- A second row only for the folded strip, too narrow to
+                             hold the sort and fold buttons side by side: there
+                             the sort button moves under the fold one - see FitList. -->
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <TextBlock x:Name="ListHeading" Text="NOTES" Margin="14,0,8,0"
                                    VerticalAlignment="Center" FontWeight="SemiBold" />
-                        <Button x:Name="FoldListButton" Grid.Column="1" Style="{StaticResource ToolButton}"
+                        <!-- The list's order and the hide-old filter, as a menu:
+                             three orders and a switch, more than one button can
+                             say. Folded, it moves under the fold button, so the
+                             order can still be changed from the icons. Three bars, shortest at
+                             the bottom, the usual "sort" sign. -->
+                        <Button x:Name="SortListButton" Grid.Column="1" Style="{StaticResource ToolButton}"
+                                Padding="6,5" Margin="0" Click="SortList_Click"
+                                ToolTip="Sort the list&#x0a;Recent first, by name or most played - and hide games not played in a year.">
+                            <Path Style="{StaticResource ToolIcon}" Margin="0"
+                                  Data="M0.5,2.5 H10.5 M0.5,5.5 H7.5 M0.5,8.5 H4.5" />
+                        </Button>
+                        <Button x:Name="FoldListButton" Grid.Column="2" Style="{StaticResource ToolButton}"
                                 Padding="7,5" Click="FoldList_Click">
                             <!-- One «, turned round to » when folded - turned
                                  smoothly as the list folds, see AnimateFold.
@@ -157,11 +240,17 @@
                     </Border>
 
                     <!-- Folded, the search box gives way to its magnifier as a
-                         button, which opens the list again and goes into the box. -->
+                         button, which opens the list again and goes into the box.
+                         Drawn at the fold button's size and weight rather than
+                         ToolIcon's 11 px: beside the 28 px game tiles in the rail
+                         the small one looked lost and was a tiny target. No right
+                         margin (kept for a label), so it sits centred in the rail. -->
                     <Button x:Name="SearchRailButton" DockPanel.Dock="Top" Style="{StaticResource ToolButton}"
-                            HorizontalAlignment="Center" Margin="0,0,0,6" Visibility="Collapsed"
+                            HorizontalAlignment="Center" Margin="0,0,0,6" Padding="7,5" Visibility="Collapsed"
                             ToolTip="Search all notes (Ctrl+F)&#x0a;Finds a word in every game's notes as you type." Click="SearchRail_Click">
                         <Path Style="{StaticResource ToolIcon}"
+                              Width="16" Height="16" Stretch="Uniform" StrokeThickness="1.5" Margin="0"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                               Data="M1,4.5 A3.5,3.5 0 1 1 8,4.5 A3.5,3.5 0 1 1 1,4.5 M7,7 L10.5,10.5" />
                     </Button>
 
@@ -215,11 +304,15 @@
                                 ToolTip="New note&#x0a;A note of your own, listed with the games&apos; notes." Click="NewNote_Click">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <!-- 7 on the left, not the rows' 6: the ListBox
-                                         sets its rows in by a pixel of border, and
-                                         at 6 the tile sat a pixel left of theirs. -->
+                                    <!-- 7 each side, not the rows' 6: the ListBox
+                                         sets its rows in by a pixel of border on
+                                         both sides. Only the left had it, which
+                                         was invisible with the names showing but
+                                         put the folded strip's centred tile half
+                                         a pixel right of the icons above it -
+                                         rounded to a whole one on screen. -->
                                     <Border x:Name="Back" Background="Transparent" CornerRadius="6"
-                                            Margin="7,1,6,1" Padding="8,5">
+                                            Margin="7,1,7,1" Padding="8,5">
                                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
                                     </Border>
                                     <ControlTemplate.Triggers>
@@ -285,15 +378,60 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Only on a narrow window, where the list is folded away:
-                     three lines, the usual "show the list" sign. -->
+                     three lines, the usual "show the list" sign. At the fold
+                     button's size and weight, not ToolIcon's 11 px: next to the
+                     24 px game icon the small one looked lost, and it is the
+                     way back to the list. No right margin (kept for a label). -->
                 <ToggleButton x:Name="ListButton" Grid.Column="0" Style="{StaticResource ToolToggle}"
-                              Margin="6,0,-2,0" VerticalAlignment="Center" Visibility="Collapsed"
+                              Margin="6,0,-2,0" Padding="6,4" VerticalAlignment="Center" Visibility="Collapsed"
                               ToolTip="Notes&#x0a;Show the list of notes." Click="ListButton_Click">
-                    <Path Style="{StaticResource ToolIcon}" Data="M0.5,1.5 H10.5 M0.5,5.5 H10.5 M0.5,9.5 H10.5" />
+                    <Path Style="{StaticResource ToolIcon}" Data="M0.5,1.5 H10.5 M0.5,5.5 H10.5 M0.5,9.5 H10.5"
+                          Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.5" Margin="0"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                 </ToggleButton>
 
-                <TextBlock x:Name="TitleText" Grid.Column="1" Margin="14,4,8,6" VerticalAlignment="Center"
-                           FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <!-- The name, or on a window too narrow for it the game's icon
+                     from the list in its place, with the name on hover: trimmed,
+                     a long name came down to a lone "…", which said nothing about
+                     whose notes these are. Picked in FitTitle. Hidden rather than
+                     collapsed, so the name can still be measured to see whether
+                     it fits again. -->
+                <!-- The open note marked the way the list marks it: a wash of
+                     the accent fading out to the right, with a glowing bar at
+                     its left edge - so the header and the selected row read as
+                     one thing. Behind the name and the buttons and not hit by
+                     the mouse, so dragging the window by the header still
+                     works. Its brush is set in ApplyTheme: it fades to the
+                     accent at no strength, a shade the theme doesn't provide
+                     as a resource. Lined up with the toolbar card's left edge;
+                     the bar 6 px in from it, since right on the wash's edge
+                     its glow ran into the window's border. -->
+                <Border x:Name="HeaderWash" Grid.Column="1" Grid.ColumnSpan="3" Margin="12,0,0,0"
+                        CornerRadius="6" IsHitTestVisible="False" />
+                <Border Grid.Column="1" Width="3" Height="18" Margin="18,0,0,0"
+                        HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False"
+                        CornerRadius="1.5" Background="{DynamicResource Theme.Accent}">
+                    <Border.Effect>
+                        <DropShadowEffect ShadowDepth="0" BlurRadius="8" Opacity="0.9"
+                                          Color="{DynamicResource Theme.AccentColor.80}" />
+                    </Border.Effect>
+                </Border>
+
+                <!-- 30 from the left, not 14: clear of the bar above, with the
+                     same gap the list's rows keep after theirs. -->
+                <Grid x:Name="TitleCell" Grid.Column="1" Background="Transparent">
+                    <TextBlock x:Name="TitleText" Margin="30,4,8,6" VerticalAlignment="Center"
+                               FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <Image x:Name="TitleIcon" Width="24" Height="24" Margin="30,0,8,0"
+                           HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"
+                           DataContext="{Binding Text, ElementName=TitleText, Converter={StaticResource GameIcon}}"
+                           Source="{Binding Image}"
+                           RenderOptions.BitmapScalingMode="HighQuality">
+                        <Image.Clip>
+                            <RectangleGeometry Rect="0,0,24,24" RadiusX="5" RadiusY="5" />
+                        </Image.Clip>
+                    </Image>
+                </Grid>
 
                 <!-- When it was last played, just before the icons rather than
                      under the name: on its own line it made the header two
@@ -363,8 +501,11 @@
             <!-- On a faint rounded strip of its own, so the formatting reads as
                  one set of tools apart from the notes: it used to run straight
                  into the first line of text with nothing between them. -->
+            <!-- A thin accent rim and a glow of the accent along its top,
+                 like the status line's cards - set in ApplyTheme. Padding one
+                 less each way for the rim, so the buttons don't move. -->
             <Border x:Name="ToolbarCard" DockPanel.Dock="Top" CornerRadius="6"
-                    Margin="12,0,12,8" Padding="4,3">
+                    Margin="12,0,12,8" Padding="3,2" BorderThickness="1">
             <WrapPanel x:Name="Toolbar" Orientation="Horizontal">
                 <!-- Not focusable, like the buttons: the editor keeps focus, so
                      the selection being formatted stays highlighted while the
@@ -381,7 +522,7 @@
                           Focusable="False" VerticalAlignment="Center"
                           ToolTip="Font size (Ctrl+] / Ctrl+[)&#x0a;The size of the selected text, or of what you type next." SelectionChanged="SizePicker_SelectionChanged" />
 
-                <Border Width="1" Margin="5,4" Background="{DynamicResource Theme.Ov.26}" />
+                <Border Style="{StaticResource ToolbarRule}" />
 
                 <Button x:Name="BoldButton" Style="{StaticResource PanelButton}"
                         ToolTip="Bold (Ctrl+B)&#x0a;Makes the selected text bold, or what you type next." Click="Bold_Click">
@@ -399,8 +540,23 @@
                         ToolTip="Strikethrough&#x0a;Crossed out but still readable - done, but worth keeping." Click="Strike_Click">
                     <TextBlock Text="S" TextDecorations="Strikethrough" />
                 </Button>
+                <!-- Code: the usual </> sign, in the code font itself so the
+                     button shows what the text will look like. -->
+                <Button x:Name="CodeButton" Style="{StaticResource PanelButton}"
+                        ToolTip="Code&#x0a;A fixed-width font on a tinted ground - for seeds, console commands, coordinates and item IDs. Click again for ordinary text." Click="Code_Click">
+                    <TextBlock Text="&lt;/&gt;" FontFamily="Consolas" FontSize="11" FontWeight="Bold" />
+                </Button>
+                <!-- Clear formatting: a T with a slash through it, the usual
+                     "remove formatting" sign. -->
+                <Button x:Name="ClearFormatButton" Style="{StaticResource PanelButton}"
+                        ToolTip="Clear formatting (Ctrl+Space)&#x0a;Takes the selected text back to plain - no bold, colour, highlight, size or font. Links and pictures stay." Click="ClearFormat_Click">
+                    <Canvas Width="13" Height="12">
+                        <Path Data="M1,1.5 H9 M5,1.5 V11" Stroke="{DynamicResource Theme.TextDim}" StrokeThickness="1.6" />
+                        <Path Data="M7.5,6.5 L12.5,11.5 M12.5,6.5 L7.5,11.5" Stroke="#FFF87171" StrokeThickness="1.3" />
+                    </Canvas>
+                </Button>
 
-                <Border Width="1" Margin="5,4" Background="{DynamicResource Theme.Ov.26}" />
+                <Border Style="{StaticResource ToolbarRule}" />
 
                 <!-- Headings: no shortcut keys, since the usual Ctrl+Alt+1/2
                      are AltGr+1/2 on many keyboards - AltGr+2 types @ on a
@@ -413,8 +569,18 @@
                         ToolTip="Subheading&#x0a;The whole line a little larger and bold. Click again for ordinary text." Click="Heading2_Click">
                     <TextBlock Text="H2" FontWeight="Bold" />
                 </Button>
+                <!-- Tip box: lines of text with the accent bar down their
+                     left, as the box itself looks in the notes. -->
+                <Button x:Name="TipButton" Style="{StaticResource PanelButton}"
+                        ToolTip="Tip box&#x0a;The line on a tinted ground with an accent bar down its side - for tips, warnings and quotes. Click again for ordinary text." Click="Tip_Click">
+                    <Canvas Width="14" Height="10">
+                        <Rectangle Canvas.Left="0" Canvas.Top="0" Width="2" Height="10" RadiusX="1" RadiusY="1" Fill="{DynamicResource Theme.Accent}" />
+                        <Rectangle Canvas.Left="4" Canvas.Top="1" Width="10" Height="2" Fill="{DynamicResource Theme.TextDim}" />
+                        <Rectangle Canvas.Left="4" Canvas.Top="5" Width="7"  Height="2" Fill="{DynamicResource Theme.TextDim}" />
+                    </Canvas>
+                </Button>
 
-                <Border Width="1" Margin="5,4" Background="{DynamicResource Theme.Ov.26}" />
+                <Border Style="{StaticResource ToolbarRule}" />
 
                 <!-- Drawn rather than using icon-font glyphs, which render as
                      boxes if the font isn't present. -->
@@ -442,8 +608,29 @@
                         <Rectangle Canvas.Left="2" Canvas.Top="8" Width="12" Height="2" Fill="{DynamicResource Theme.TextDim}" />
                     </Canvas>
                 </Button>
+                <!-- Indent and outdent: an arrow pointing which way the lines
+                     move, beside the lines. With the alignment, since both
+                     say where a paragraph sits. -->
+                <Button x:Name="OutdentButton" Style="{StaticResource PanelButton}"
+                        ToolTip="Decrease indent (Shift+Tab)&#x0a;Moves the paragraph back to the left - in a list, up a level." Click="Outdent_Click">
+                    <Canvas Width="14" Height="10">
+                        <Path Data="M3.5,2 L0,5 L3.5,8 Z" Fill="{DynamicResource Theme.TextDim}" />
+                        <Rectangle Canvas.Left="6" Canvas.Top="0" Width="8" Height="2" Fill="{DynamicResource Theme.TextDim}" />
+                        <Rectangle Canvas.Left="6" Canvas.Top="4" Width="8" Height="2" Fill="{DynamicResource Theme.TextDim}" />
+                        <Rectangle Canvas.Left="6" Canvas.Top="8" Width="8" Height="2" Fill="{DynamicResource Theme.TextDim}" />
+                    </Canvas>
+                </Button>
+                <Button x:Name="IndentButton" Style="{StaticResource PanelButton}"
+                        ToolTip="Increase indent (Tab)&#x0a;Moves the paragraph to the right - in a list, down a level. Tab does it for a list item, or for several lines selected." Click="Indent_Click">
+                    <Canvas Width="14" Height="10">
+                        <Path Data="M0,2 L3.5,5 L0,8 Z" Fill="{DynamicResource Theme.TextDim}" />
+                        <Rectangle Canvas.Left="6" Canvas.Top="0" Width="8" Height="2" Fill="{DynamicResource Theme.TextDim}" />
+                        <Rectangle Canvas.Left="6" Canvas.Top="4" Width="8" Height="2" Fill="{DynamicResource Theme.TextDim}" />
+                        <Rectangle Canvas.Left="6" Canvas.Top="8" Width="8" Height="2" Fill="{DynamicResource Theme.TextDim}" />
+                    </Canvas>
+                </Button>
 
-                <Border Width="1" Margin="5,4" Background="{DynamicResource Theme.Ov.26}" />
+                <Border Style="{StaticResource ToolbarRule}" />
 
                 <Button x:Name="NumberingButton" Style="{StaticResource PanelButton}" Width="30"
                         ToolTip="Numbered list (Ctrl+Shift+N)&#x0a;Turns the paragraph into a numbered list, or back into text." Click="Numbering_Click">
@@ -472,8 +659,18 @@
                                    Stroke="{DynamicResource Theme.TextDim}" StrokeThickness="1.2" />
                     </Canvas>
                 </Button>
+                <!-- Divider: a line of text above and below, the accent line
+                     between them. -->
+                <Button x:Name="DividerButton" Style="{StaticResource PanelButton}"
+                        ToolTip="Divider&#x0a;A fading accent line across the page, to split the notes into parts." Click="Divider_Click">
+                    <Canvas Width="14" Height="10">
+                        <Rectangle Canvas.Left="2" Canvas.Top="0" Width="10" Height="2" Fill="{DynamicResource Theme.TextDim}" />
+                        <Rectangle Canvas.Left="0" Canvas.Top="4.5" Width="14" Height="1.2" Fill="{DynamicResource Theme.Accent}" />
+                        <Rectangle Canvas.Left="2" Canvas.Top="8" Width="10" Height="2" Fill="{DynamicResource Theme.TextDim}" />
+                    </Canvas>
+                </Button>
 
-                <Border Width="1" Margin="5,4" Background="{DynamicResource Theme.Ov.26}" />
+                <Border Style="{StaticResource ToolbarRule}" />
 
                 <!-- Colour. There used to be a strip of five swatches from
                      settings.json beside this; the picker replaced them, and
@@ -493,6 +690,33 @@
                         </Border.Background>
                     </Border>
                 </Button>
+
+                <!-- Highlighter: a marker's tip over a bar in the colour it
+                     will lay down - the last one picked - so the button says
+                     what Ctrl+Shift+H does before it is pressed. -->
+                <Button x:Name="HighlightButton" Style="{StaticResource PanelButton}"
+                        ToolTip="Highlight (Ctrl+Shift+H)&#x0a;Marks the selected text with a background colour, or takes it off again."
+                        Click="Highlight_Click">
+                    <StackPanel>
+                        <Path Width="12" Height="9" Stretch="Uniform" StrokeThickness="1.2"
+                              Stroke="{DynamicResource Theme.TextDim}" StrokeLineJoin="Round"
+                              Data="M3,9 L1,7 L7,1 L10,4 L4,10 Z M1,7 L0,10 L3,9" />
+                        <Border x:Name="HighlightBar" Width="12" Height="3" Margin="0,1,0,0" CornerRadius="1" />
+                    </StackPanel>
+                </Button>
+
+                <Border Style="{StaticResource ToolbarRule}" />
+
+                <!-- Spell check: "abc" over the wavy red line it draws under a
+                     misspelt word. A switch for every note, lit while on. -->
+                <Button x:Name="SpellCheckButton" Style="{StaticResource PanelButton}"
+                        ToolTip="Spell check&#x0a;Underlines misspelt words - right-click one for suggestions. English, French, German and Spanish only: Windows has no Swedish for this." Click="SpellCheck_Click">
+                    <StackPanel>
+                        <TextBlock Text="abc" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource Theme.TextDim}" />
+                        <Path Data="M0,1.5 Q1.5,0 3,1.5 T6,1.5 T9,1.5 T12,1.5" Stroke="#FFF87171" StrokeThickness="1"
+                              HorizontalAlignment="Center" Margin="0,0,0,0" />
+                    </StackPanel>
+                </Button>
             </WrapPanel>
             </Border>
 
@@ -505,6 +729,17 @@
                    StaysOpen="False" AllowsTransparency="True">
                 <Border x:Name="ColorPopupPanel" CornerRadius="8" BorderThickness="1">
                     <ui:ColorPicker x:Name="Picker" />
+                </Border>
+            </Popup>
+
+            <!-- The highlighter's colours, in a popup like the text colour's
+                 so the editor keeps its selection. Swatches made in code -
+                 see SetUpHighlighter - as they follow a light or dark theme. -->
+            <Popup x:Name="HighlightPopup" PlacementTarget="{Binding ElementName=HighlightButton}"
+                   Placement="Bottom" VerticalOffset="4" HorizontalOffset="-60"
+                   StaysOpen="False" AllowsTransparency="True">
+                <Border x:Name="HighlightPopupPanel" CornerRadius="8" BorderThickness="1" Padding="6">
+                    <StackPanel x:Name="HighlightSwatches" Orientation="Horizontal" />
                 </Border>
             </Popup>
 
@@ -687,28 +922,75 @@
                  state reads first and the file sits out of the way at the far
                  end; pushed out by the button's own padding, so its ↗ - not
                  the edge of its hover - lines up with the line's right margin. -->
-            <Grid x:Name="StatusBar" DockPanel.Dock="Bottom" Margin="14,4,12,6">
+            <!-- Each part on a small card of its own, shaded like the session
+                 card above: as bare text on the window the three ran together
+                 into one grey line, and only the spacing told them apart. The
+                 cards are coloured in ApplyTheme. -->
+            <Grid x:Name="StatusBar" DockPanel.Dock="Bottom" Margin="12,4,12,6">
+                <!-- The state in the star column, the file's cards in the Auto
+                     one: a Grid sizes Auto first, so on a narrow window the
+                     state is what gives way - trimmed to "…" - and the other
+                     cards stay whole. Before, the state was the Auto column and
+                     took the whole line, pushing the other two off. FitStatus
+                     compacts the file's cards first, so the state only trims
+                     once they are as small as they get. -->
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock x:Name="StatusText" Grid.Column="0"
-                           VerticalAlignment="Center" />
-
-                <Button x:Name="PathButton" Grid.Column="1"
-                        Style="{StaticResource ToolButton}"
-                        HorizontalAlignment="Right" Margin="6,0,-5,0"
-                        Click="PathButton_Click">
-                    <StackPanel Orientation="Horizontal">
-                        <!-- The folder, as on the pictures window's FOLDER. -->
-                        <Path Style="{StaticResource ToolIcon}"
-                              Data="M0.5,2.5 H4 L5,3.5 H9.5 V9.5 H0.5 Z M0.5,4.5 H9.5" />
-                        <TextBlock x:Name="PathText" VerticalAlignment="Center"
+                <!-- A dot before the state - the "all good" colour, or the
+                     warning colour when something went wrong - so the state
+                     shows at a glance without reading it. Set in FitStatus.
+                     Left-aligned, so it stays its own width on a wide window
+                     rather than stretching across the gap. -->
+                <Border x:Name="StatusPill" Grid.Column="0" CornerRadius="5" BorderThickness="1" Padding="8,3,9,3"
+                        HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <!-- A DockPanel so the text, as the filling child, trims
+                         to what the column leaves; a StackPanel let it run on. -->
+                    <DockPanel>
+                        <Ellipse x:Name="StatusDot" DockPanel.Dock="Left" Width="6" Height="6" Margin="0,0,7,0"
+                                 VerticalAlignment="Center" />
+                        <TextBlock x:Name="StatusText" VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" />
-                        <Path Style="{StaticResource OpensWindowMark}" />
-                    </StackPanel>
-                </Button>
+                    </DockPanel>
+                </Border>
+
+                <!-- The path at the far right as before, the word count just
+                     before it: both are about the file, not its state.
+
+                     In the Auto column each card is its full width - none is
+                     squeezed and cut at its edge; FitStatus picks how much of
+                     each to show (fewer folders, the folder icon alone, "1 word"
+                     without the reading time) so the pair fits the line. -->
+                <DockPanel Grid.Column="1" LastChildFill="True" HorizontalAlignment="Right">
+                <Border x:Name="WordCountPill" DockPanel.Dock="Left" CornerRadius="5" BorderThickness="1" Padding="9,3"
+                        Margin="12,0,6,0" VerticalAlignment="Center" Visibility="Collapsed">
+                    <!-- Centred: the card has a fixed minimum width (see
+                         ApplyTheme), so a short count sits in its middle. -->
+                    <TextBlock x:Name="WordCountText" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                </Border>
+                <!-- The button keeps its own hover inside the card; no padding
+                     on the card, so the hover fills it edge to edge. -->
+                <Border x:Name="PathPill" CornerRadius="5" BorderThickness="1"
+                        VerticalAlignment="Center">
+                    <Button x:Name="PathButton"
+                            Style="{StaticResource ToolButton}" Margin="0" Padding="8,3"
+                            Click="PathButton_Click">
+                        <!-- The path between the folder and the ↗; collapsed
+                             by FitStatus on a narrow window, leaving the
+                             folder as the button. -->
+                        <DockPanel>
+                            <!-- The folder, as on the pictures window's FOLDER. -->
+                            <Path DockPanel.Dock="Left" Style="{StaticResource ToolIcon}"
+                                  Data="M0.5,2.5 H4 L5,3.5 H9.5 V9.5 H0.5 Z M0.5,4.5 H9.5" />
+                            <Path DockPanel.Dock="Right" Style="{StaticResource OpensWindowMark}" />
+                            <TextBlock x:Name="PathText" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </Button>
+                </Border>
+                </DockPanel>
             </Grid>
 
             <!-- The last line of the session history, read-only: it is the
@@ -801,7 +1083,9 @@
                                 <Path Style="{StaticResource ToolIcon}"
                                       Data="M0.5,5 A4.5,4.5 0 1 1 9.5,5 A4.5,4.5 0 1 1 0.5,5
                                             M5,2.5 V5 H7" />
-                                <TextBlock Text="ALL SESSIONS" />
+                                <!-- Named so FitSession can hide it on a narrow
+                                     window, leaving the clock as the button. -->
+                                <TextBlock x:Name="AllSessionsLabel" Text="ALL SESSIONS" />
                             </StackPanel>
                         </ToggleButton>
                     </Grid>
@@ -819,8 +1103,21 @@
             <!-- The page: a faint rounded area the notes are written on, so
                  the writing space has an edge and the text isn't pressed up
                  against the window's. Its padding is the margin around the
-                 text. -->
-            <Border x:Name="Page" CornerRadius="6" Margin="12,0,12,0" Padding="8,6,4,6">
+                 text - a little more than it was, so the notes don't start
+                 right at the edge. The 1 px rim is always there, clear until
+                 the notes have the cursor (see FitPageRim): a rim that came
+                 and went would move the text by a pixel on every click.
+                 Padding is one less on each side to make up for it. -->
+            <Border x:Name="Page" CornerRadius="6" Margin="12,0,12,0" Padding="11,9,5,9" BorderThickness="1">
+            <Grid>
+            <!-- Laid over an empty note, so a new one says where to write
+                 rather than showing a blank box. Under the editor in the
+                 order but not hit by the mouse, so a click there still lands
+                 in the notes. Its left margin follows the text column - see
+                 FitTextColumn. -->
+            <TextBlock x:Name="EditorPlaceholder" Text="Write your notes here…"
+                       IsHitTestVisible="False" VerticalAlignment="Top" HorizontalAlignment="Left"
+                       Visibility="Collapsed" />
             <RichTextBox x:Name="Editor"
                          Margin="0"
                          VerticalScrollBarVisibility="Auto"
@@ -833,6 +1130,8 @@
                          IsInactiveSelectionHighlightEnabled="True"
                          ContextMenu="{DynamicResource TextMenu}"
                          TextChanged="Editor_TextChanged"
+                         SizeChanged="Editor_SizeChanged"
+                         IsKeyboardFocusWithinChanged="Editor_FocusWithinChanged"
                          SelectionChanged="Editor_SelectionChanged"
                          PreviewMouseLeftButtonDown="Editor_PreviewMouseLeftButtonDown"
                          PreviewMouseMove="Editor_PreviewMouseMove"
@@ -849,6 +1148,7 @@
                     <KeyBinding Key="L" Modifiers="Ctrl+Shift" Command="EditingCommands.ToggleBullets" />
                 </RichTextBox.InputBindings>
             </RichTextBox>
+            </Grid>
             </Border>
             </DockPanel>
         </Grid>

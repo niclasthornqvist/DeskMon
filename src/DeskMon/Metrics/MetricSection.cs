@@ -17,15 +17,29 @@ public sealed record MetricSection(string Title, params Metric[] Metrics)
     public bool OnlyWhileGaming { get; init; }
 
     /// <summary>
-    /// Optional. A small icon drawn before the heading, as WPF path data on an
-    /// 11 x 11 grid - the same mini-language as the toolbar's icons, so one
-    /// can be copied between them. Stroked, not filled, in the heading's
-    /// colour. Leave it null and the heading is text alone, as before.
+    /// Optional. A small icon drawn before the heading, as WPF path data on a
+    /// 16 x 16 grid, with straight lines on half pixels so the 1 px stroke
+    /// lands on whole pixels - see SectionRow.IconSize. Stroked, not filled,
+    /// in the heading's colour. Leave it null and the heading is text alone.
     ///
     /// Path data rather than a glyph from an icon font, for the reason the
     /// toolbar gives: a font that isn't installed draws boxes.
     /// </summary>
     public string? Icon { get; init; }
+
+    /// <summary>
+    /// Optional. A shape under <see cref="Icon"/>, filled faintly with the
+    /// theme's accent gradient - the body of the thing drawn, so the icon has
+    /// shading instead of reading as a bare wire outline. Same 11 x 11 grid.
+    /// </summary>
+    public string? IconShade { get; init; }
+
+    /// <summary>
+    /// Optional. Parts filled in the full accent gradient, over the shade and
+    /// under the outline - the mercury in the thermometer, the buttons on the
+    /// pad: the details the eye should land on.
+    /// </summary>
+    public string? IconFill { get; init; }
 
     /// <summary>
     /// Optional. What the section is about, in a sentence, shown when the

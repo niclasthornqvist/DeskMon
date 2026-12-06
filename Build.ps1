@@ -22,6 +22,25 @@ if (-not $isAdmin) {
     return
 }
 
+# QuickEdit off for this console: with it on, one stray click in the window
+# starts a selection ("Select" in the title) and Windows freezes the script
+# until Esc - which looked like the build hanging at "Asked DeskMon to close".
+# ENABLE_EXTENDED_FLAGS (0x80) has to be set for the change to take. Only this
+# console is affected; text can still be copied via the window menu's Edit >
+# Mark. In a try, since there is no console to change when output is redirected.
+try {
+    Add-Type -Namespace DeskMonBuild -Name Console -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n);
+[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr h, out uint mode);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h, uint mode);
+'@
+    $stdin = [DeskMonBuild.Console]::GetStdHandle(-10)
+    $mode = [uint32]0
+    if ([DeskMonBuild.Console]::GetConsoleMode($stdin, [ref]$mode)) {
+        [DeskMonBuild.Console]::SetConsoleMode($stdin, ($mode -band (-bnot [uint32]0x40)) -bor 0x80) | Out-Null
+    }
+} catch { }
+
 # dotnet is installed machine-wide but a fresh elevated shell may not have it
 # on PATH yet if the installer ran during this session.
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {

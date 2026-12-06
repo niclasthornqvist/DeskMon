@@ -599,6 +599,33 @@ public sealed class AppSettings
     /// <summary>The notes list folded down to its icons, by its « button.</summary>
     public bool NotesListFolded { get; set; }
 
+    /// <summary>
+    /// The notes list's order under General and PLAYING NOW, picked from the
+    /// sort button by the list's heading: "recent" (last played or edited
+    /// first), "name" or "played" (most hours first). Recent for anything else.
+    /// </summary>
+    public string NotesSort { get; set; } = "recent";
+
+    /// <summary>
+    /// The notes list leaves out games not played or edited in a year - the
+    /// list grows with every game ever played. Search still finds their notes.
+    /// </summary>
+    public bool NotesHideOld { get; set; }
+
+    /// <summary>
+    /// The widest the notes' text column gets, in px, centred on a wider page;
+    /// 0 lets the text run the full width. 480 is about 70 characters at the
+    /// notes' default size - see NotesWindow.FitTextColumn.
+    /// </summary>
+    public double NotesTextWidth { get; set; } = 480;
+
+    /// <summary>
+    /// Spell check in the notes, switched by its toolbar button. Off to start:
+    /// it knows only English, French, German and Spanish, and would underline
+    /// every word of notes written in another language.
+    /// </summary>
+    public bool NotesSpellCheck { get; set; }
+
     // --- Session history ---
     /// <summary>
     /// When a game is quit, add one line to its session history saying how long
@@ -914,6 +941,7 @@ public sealed class AppSettings
         GogGames = IgnoringCase(GogGames);
         SessionsChart ??= "avg";
         PicturesSort ??= "newest";
+        NotesSort ??= "recent";
 
         FontFamily ??= "Consolas";
         WidgetLayout ??= "vertical";
@@ -956,6 +984,10 @@ public sealed class AppSettings
             LabelWidth = 56;
         if (!double.IsFinite(ValueWidth) || ValueWidth < 0)
             ValueWidth = 64;
+        // NaN would reach the editor's padding, which WPF refuses with an
+        // exception; a negative means nothing, so both go back to the default.
+        if (!double.IsFinite(NotesTextWidth) || NotesTextWidth < 0)
+            NotesTextWidth = 480;
 
         return this;
     }
@@ -985,6 +1017,8 @@ public sealed class AppSettings
         nameof(CollapsedSections), nameof(SectionOrder), nameof(ExpandedMetrics),
         nameof(CollapsedSectionsInGame), nameof(UpdateAnnounced), nameof(SessionsGame), nameof(ToolsOffered),
         nameof(NotesLeft), nameof(NotesTop), nameof(NotesWidth), nameof(NotesHeight), nameof(NotesListWidened), nameof(NotesListFolded),
+        nameof(NotesSort), nameof(NotesHideOld),   // the notes list's sort menu
+        nameof(NotesSpellCheck),   // the notes toolbar's switch
         nameof(HardwareLeft), nameof(HardwareTop), nameof(HardwareWidth), nameof(HardwareHeight),
         nameof(VersionsLeft), nameof(VersionsTop), nameof(VersionsWidth), nameof(VersionsHeight),
         nameof(AchievementsLeft), nameof(AchievementsTop), nameof(AchievementsWidth), nameof(AchievementsHeight),
