@@ -296,6 +296,57 @@ public abstract class PanelWindow : Window
         return true;
     }
 
+    // --- Saving the placement ---------------------------------------------
+    //
+    // Here once rather than copied into each window: all seven had the same
+    // timer and the same three methods, differing only in which four settings
+    // they wrote, so a fix to one never reached the others.
+
+    /// <summary>
+    /// Made on first use, so a window that is never moved never has one.
+    /// Half a second, so a drag or resize is written once it stops rather
+    /// than on every pixel - each save rewrites settings.json.
+    /// </summary>
+    private System.Windows.Threading.DispatcherTimer? _placementSave;
+
+    /// <summary>Restarts the delay, so the write lands once the window stops moving.</summary>
+    protected void QueuePlacementSave()
+    {
+        if (_placementSave is null)
+        {
+            _placementSave = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _placementSave.Tick += (_, _) => SavePlacementNow();
+        }
+
+        _placementSave.Stop();
+        _placementSave.Start();
+    }
+
+    /// <summary>
+    /// Writes a pending placement change now, if there is one - from the timer,
+    /// and on hide or shutdown so a drag just before isn't lost. Not while
+    /// maximised or hidden: those sizes aren't the window's own, and would be
+    /// restored as if they were.
+    /// </summary>
+    protected void SavePlacementNow()
+    {
+        if (_placementSave is not { IsEnabled: true })
+            return;
+
+        _placementSave.Stop();
+
+        if (WindowState != WindowState.Normal || !IsVisible)
+            return;
+
+        StorePlacement(Left, Top, Width, Height);
+    }
+
+    /// <summary>
+    /// Puts the placement into this window's own settings and saves them.
+    /// Each window has its own four settings, so only it knows where they go.
+    /// </summary>
+    protected abstract void StorePlacement(double left, double top, double width, double height);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
 

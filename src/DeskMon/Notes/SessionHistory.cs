@@ -499,7 +499,8 @@ public sealed class SessionHistory
     /// </summary>
     private string OpenSessionPath => Path.Combine(_folder, "open-session.json");
 
-    private sealed record OpenSession(string Game, string Line);
+    // Internal, not private: the precompiled JSON context (JsonTypes) has to reach it.
+    internal sealed record OpenSession(string Game, string Line);
 
     /// <summary>
     /// The file still holds a session from an earlier run that couldn't be
@@ -537,7 +538,8 @@ public sealed class SessionHistory
     public void SaveOpenSession(string game, string line)
     {
         string path = OpenSessionPath;
-        string json = JsonSerializer.Serialize(new OpenSession(game, line));
+        // Precompiled type information, no reflection - see JsonTypes.
+        string json = JsonSerializer.Serialize(new OpenSession(game, line), JsonTypes.Default.OpenSession);
 
         AtomicFile.Later(() =>
         {
@@ -596,7 +598,7 @@ public sealed class SessionHistory
                 return null;
 
             string saved = ReadOpenSession();
-            var open = JsonSerializer.Deserialize<OpenSession>(saved);
+            var open = JsonSerializer.Deserialize(saved, JsonTypes.Default.OpenSession);
 
             // Written first, and the saved copy taken away after. The other
             // way round - deleted first, to never write it twice - lost the

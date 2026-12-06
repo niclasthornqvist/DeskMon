@@ -287,8 +287,12 @@ public sealed class FpsMonitor : IDisposable
         /// <summary>The swap-chain key of the last frame read - see OnOutputLine. Only touched by its output thread.</summary>
         public string? LastChain;
 
-        /// <summary>The handler hooked to its process, kept so it can be unhooked again.</summary>
-        public DataReceivedEventHandler? Handler;
+        /// <summary>
+        /// Set when the run is let go of, so its reader hands on no more lines -
+        /// what unhooking the output handler used to do. Volatile: set on the
+        /// UI thread or the lifecycle queue, read on the reader thread.
+        /// </summary>
+        public volatile bool Detached;
     }
 
     /// <summary>The run <see cref="_process"/> is reading. Under <see cref="_lock"/>.</summary>
@@ -732,10 +736,8 @@ public sealed class FpsMonitor : IDisposable
         }
 
         var run = new OutputRun(generation);
-        run.Handler = (_, e) => OnOutputLine(run, e);
 
         var process = new Process { StartInfo = info, EnableRaisingEvents = true };
-        process.OutputDataReceived += run.Handler;
         process.Exited += OnPresentMonExited;   // dying mid-game is noticed - see NeedsRestart
         process.ErrorDataReceived += (_, _) => { };   // drain, or the pipe can fill and block
 
@@ -747,12 +749,23 @@ public sealed class FpsMonitor : IDisposable
         try
         {
             started = process.Start();
-            process.BeginOutputReadLine();
+
+            // Its own thread reading the pipe, not BeginOutputReadLine: that
+            // makes a string of every line - one per presented frame, a few
+            // hundred KB a second at high frame rates - only for the two or
+            // three fields wanted to be cut out of it. See ReadOutput.
+            var output = process.StandardOutput;
+            new System.Threading.Thread(() => ReadOutput(run, output))
+            {
+                IsBackground = true,   // must never hold the app open on exit
+                Name = "PresentMon output",
+            }.Start();
+
             process.BeginErrorReadLine();
         }
         catch
         {
-            process.OutputDataReceived -= run.Handler;
+            run.Detached = true;
             process.Exited -= OnPresentMonExited;
             if (started)
                 try { process.Kill(entireProcessTree: true); } catch { }
@@ -783,7 +796,7 @@ public sealed class FpsMonitor : IDisposable
         // Overtaken while it started - the game was left, or another took
         // over. Shut down here, before anything later on the queue can start
         // a run under the same session name.
-        StopRun(process, exe, run.Handler);
+        StopRun(process, exe, run);
     }
 
     /// <summary>
@@ -947,7 +960,7 @@ public sealed class FpsMonitor : IDisposable
     {
         Process? process;
         string? exe;
-        DataReceivedEventHandler? handler;
+        OutputRun? run;
         lock (_lock)
         {
             // A start still queued or under way sees this and gives up - and
@@ -956,7 +969,7 @@ public sealed class FpsMonitor : IDisposable
 
             process = _process;
             exe = _exePath;
-            handler = _run?.Handler;
+            run = _run;
             _process = null;
             _run = null;
             _exePath = null;
@@ -975,32 +988,34 @@ public sealed class FpsMonitor : IDisposable
         if (process is null)
             return;
 
-        // Unhooked here, not only when the queue gets to StopRun: that can
+        // Detached here, not only when the queue gets to StopRun: that can
         // wait behind a start still checking PresentMon's signature, and the
         // lines the old run printed meanwhile landed in the chains just
         // cleared - the next run's, a game switched to or tabbed back into.
-        if (handler is not null)
-            process.OutputDataReceived -= handler;
+        if (run is not null)
+            run.Detached = true;
 
         // Off the UI thread, on the same queue as the starts. A clean shutdown
         // starts a helper process and waits for two processes to exit - up to
         // five seconds - and this runs every time you tab out of an
         // exclusive-fullscreen game.
-        _lifecycle = _lifecycle.ContinueWith(_ => StopRun(process, exe, handler),
+        _lifecycle = _lifecycle.ContinueWith(_ => StopRun(process, exe, run),
                                              System.Threading.CancellationToken.None,
                                              System.Threading.Tasks.TaskContinuationOptions.None,
                                              System.Threading.Tasks.TaskScheduler.Default);
     }
 
     /// <summary>Ends one PresentMon run and lets go of it. On the lifecycle queue.</summary>
-    private void StopRun(Process process, string? exe, DataReceivedEventHandler? handler)
+    private void StopRun(Process process, string? exe, OutputRun? run)
     {
-        // Unhooked first, so lines PresentMon prints while it shuts down can't
+        // Detached first, so lines PresentMon prints while it shuts down can't
         // refill the chains - those frames would otherwise be counted into the
         // session after it was meant to have stopped. Stop has usually done
         // this already; for a run overtaken while it started, this is the one.
-        if (handler is not null)
-            process.OutputDataReceived -= handler;
+        // Its reader still drains the pipe until PresentMon exits, so a
+        // shutdown that prints a lot can't block on a full pipe.
+        if (run is not null)
+            run.Detached = true;
 
         // Named for the freeze log - see Activity. Allowed its five seconds
         // of clean shutdown before it counts as slow.
@@ -1078,22 +1093,85 @@ public sealed class FpsMonitor : IDisposable
     }
 
     /// <summary>
+    /// Reads one run's output on its own thread until PresentMon closes the
+    /// pipe, handing each line to <see cref="OnOutputLine"/> as a slice of one
+    /// reused buffer - no string per frame, as BeginOutputReadLine made.
+    ///
+    /// Keeps reading after the run is detached, only dropping the lines: a
+    /// pipe nobody empties fills up and blocks PresentMon mid-write, and then
+    /// its clean shutdown waits out its timeout and ends in a kill.
+    /// </summary>
+    private void ReadOutput(OutputRun run, StreamReader output)
+    {
+        // Far longer than a CSV line (a few hundred characters). A line that
+        // still doesn't fit isn't PresentMon's frame data, and is dropped.
+        var buffer = new char[16 * 1024];
+        int filled = 0;
+        try
+        {
+            while (true)
+            {
+                if (filled == buffer.Length)
+                    filled = 0;   // the over-long line - see above
+
+                int read = output.Read(buffer, filled, buffer.Length - filled);
+                if (read <= 0)
+                    return;   // PresentMon has exited, or was killed
+
+                int end = filled + read;
+                int start = 0;
+
+                // Only the new characters can hold a line end: the carried-over
+                // start of a line was already searched.
+                for (int i = filled; i < end; i++)
+                {
+                    if (buffer[i] != '\n')
+                        continue;
+
+                    int length = i - start;
+                    if (length > 0 && buffer[start + length - 1] == '\r')
+                        length--;
+
+                    if (!run.Detached)
+                    {
+                        // One bad line must not end the reading: the pipe would
+                        // fill and stall PresentMon for the rest of the game.
+                        try { OnOutputLine(run, new ReadOnlySpan<char>(buffer, start, length)); }
+                        catch { }
+                    }
+                    start = i + 1;
+                }
+
+                // The unfinished line moved to the front for the next read.
+                filled = end - start;
+                if (start > 0 && filled > 0)
+                    Array.Copy(buffer, start, buffer, 0, filled);
+            }
+        }
+        catch
+        {
+            // The pipe closed under the read - PresentMon killed or disposed.
+        }
+    }
+
+    /// <summary>
     /// One CSV line per presented frame. Columns are located by name from the
     /// header row, because which columns appear depends on the tracking flags
     /// and on the PresentMon version.
     /// </summary>
     /// <param name="run">The run this line came from - see <see cref="OutputRun"/>.</param>
-    private void OnOutputLine(OutputRun run, DataReceivedEventArgs e)
+    /// <param name="line">Only valid during the call: a slice of the reader's buffer.</param>
+    private void OnOutputLine(OutputRun run, ReadOnlySpan<char> line)
     {
-        string? line = e.Data;
-        if (string.IsNullOrEmpty(line))
+        if (line.IsEmpty)
             return;
 
         if (run.FrameTimeColumn < 0)
         {
             if (line.StartsWith("Application,", StringComparison.OrdinalIgnoreCase))
             {
-                var columns = line.Split(',');
+                // Once per run, so a string and a split are fine here.
+                var columns = line.ToString().Split(',');
                 run.SwapChainColumn = Array.FindIndex(columns, c => c.Equals("SwapChainAddress", StringComparison.OrdinalIgnoreCase));
                 run.FrameTimeColumn = Array.FindIndex(columns, c => c.Equals("FrameTime", StringComparison.OrdinalIgnoreCase));
 
@@ -1229,9 +1307,10 @@ public sealed class FpsMonitor : IDisposable
         _chains.Remove(quietest);
     }
 
-    private static bool TryGetField(string line, int index, out ReadOnlySpan<char> field)
+    // A span in, as lines are now slices of the reader's buffer - see ReadOutput.
+    private static bool TryGetField(ReadOnlySpan<char> line, int index, out ReadOnlySpan<char> field)
     {
-        var span = line.AsSpan();
+        var span = line;
         int start = 0;
         for (int i = 0; i < index; i++)
         {

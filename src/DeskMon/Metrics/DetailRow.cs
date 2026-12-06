@@ -101,7 +101,8 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
                 return;
 
             _value = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+            // Every tick for an unfolded list: shared args - see ChangeArgs.
+            PropertyChanged?.Invoke(this, ChangeArgs.For(nameof(Value)));
         }
     }
 

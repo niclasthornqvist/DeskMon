@@ -51,7 +51,10 @@
                                 <Border x:Name="Back" Background="Transparent" CornerRadius="7" Padding="9,6,8,6">
                                     <ContentPresenter />
                                 </Border>
-                                <Border x:Name="Bar" Width="3" HorizontalAlignment="Left" Margin="0,7"
+                                <!-- 3 px in from the row's edge: flush against it
+                                     the bar sat on the rounded corner and looked
+                                     stuck to the list's side. -->
+                                <Border x:Name="Bar" Width="3" HorizontalAlignment="Left" Margin="3,7,0,7"
                                         CornerRadius="1.5" Background="{DynamicResource Theme.Accent}"
                                         Visibility="Collapsed">
                                     <Border.Effect>
@@ -509,18 +512,44 @@
             <WrapPanel x:Name="Toolbar" Orientation="Horizontal">
                 <!-- Not focusable, like the buttons: the editor keeps focus, so
                      the selection being formatted stays highlighted while the
-                     list is open. -->
+                     list is open. The hand cursor because they look like flat
+                     text among the toolbar's buttons and didn't read as clickable. -->
                 <ComboBox x:Name="FontPicker" Style="{StaticResource DarkCombo}"
                           ItemTemplate="{StaticResource FontPreviewItem}"
-                          Width="124" FontSize="12" Margin="0,0,4,0"
+                          Width="124" FontSize="12" Margin="0,0,4,0" Cursor="Hand"
                           Focusable="False" VerticalAlignment="Center"
                           ToolTip="Font&#x0a;The typeface of the selected text, or of what you type next." SelectionChanged="FontPicker_SelectionChanged" />
                 <!-- 62, not 52: room for two digits and the arrow with space
                      to spare - 52 cut off the half of a size like 10.5. -->
                 <ComboBox x:Name="SizePicker" Style="{StaticResource DarkCombo}"
-                          Width="62" FontSize="12"
+                          Width="62" FontSize="12" Cursor="Hand"
                           Focusable="False" VerticalAlignment="Center"
                           ToolTip="Font size (Ctrl+] / Ctrl+[)&#x0a;The size of the selected text, or of what you type next." SelectionChanged="SizePicker_SelectionChanged" />
+                <!-- Line styles, by the size box as a word processor has them:
+                     a list rather than an H1 and an H2 button, so there is room
+                     for more than two levels. Each drawn bold and a little
+                     larger by level, so the list shows what it gives. No
+                     shortcut keys: the usual Ctrl+Alt+1/2 are AltGr+1/2 on many
+                     keyboards - AltGr+2 types @ on a Swedish one. -->
+                <ComboBox x:Name="StylePicker" Style="{StaticResource DarkCombo}"
+                          Width="104" FontSize="12" Margin="4,0,0,0" Cursor="Hand"
+                          Focusable="False" VerticalAlignment="Center"
+                          ToolTip="Text style&#x0a;Makes the whole line a title or heading - larger and bold - or ordinary text again."
+                          SelectionChanged="StylePicker_SelectionChanged">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <!-- The preview size only in the open list: the closed
+                                 box draws this template too, and there a Title at
+                                 its preview size made the box taller than for
+                                 Normal text. Outside a list row there is no
+                                 ComboBoxItem to find, so it falls back to 12. -->
+                            <TextBlock Text="{Binding Name}" FontWeight="{Binding Weight}"
+                                       FontSize="{Binding DataContext.PreviewSize, FallbackValue=12,
+                                                  RelativeSource={RelativeSource AncestorType=ComboBoxItem}}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
 
                 <Border Style="{StaticResource ToolbarRule}" />
 
@@ -558,17 +587,6 @@
 
                 <Border Style="{StaticResource ToolbarRule}" />
 
-                <!-- Headings: no shortcut keys, since the usual Ctrl+Alt+1/2
-                     are AltGr+1/2 on many keyboards - AltGr+2 types @ on a
-                     Swedish one. -->
-                <Button x:Name="Heading1Button" Style="{StaticResource PanelButton}" Width="30"
-                        ToolTip="Heading&#x0a;The whole line large and bold. Click again for ordinary text." Click="Heading1_Click">
-                    <TextBlock Text="H1" FontWeight="Bold" />
-                </Button>
-                <Button x:Name="Heading2Button" Style="{StaticResource PanelButton}" Width="30"
-                        ToolTip="Subheading&#x0a;The whole line a little larger and bold. Click again for ordinary text." Click="Heading2_Click">
-                    <TextBlock Text="H2" FontWeight="Bold" />
-                </Button>
                 <!-- Tip box: lines of text with the accent bar down their
                      left, as the box itself looks in the notes. -->
                 <Button x:Name="TipButton" Style="{StaticResource PanelButton}"
@@ -1134,19 +1152,35 @@
                          IsKeyboardFocusWithinChanged="Editor_FocusWithinChanged"
                          SelectionChanged="Editor_SelectionChanged"
                          PreviewMouseLeftButtonDown="Editor_PreviewMouseLeftButtonDown"
+                         PreviewMouseLeftButtonUp="Editor_PreviewMouseLeftButtonUp"
+                         Loaded="Editor_Loaded"
+                         ScrollViewer.ScrollChanged="Editor_ScrollChanged"
                          PreviewMouseMove="Editor_PreviewMouseMove"
                          PreviewKeyDown="Editor_PreviewKeyDown">
                 <RichTextBox.Resources>
+                    <!-- WPF's highlight for a selection whose window doesn't have
+                         focus, cleared like SelectionBrush: SelectionHighlight
+                         draws the selection focused or not, and this one drew
+                         the line breaks as spaces again. -->
+                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="Transparent" />
                     <!-- FlowDocument paragraphs are spaced like a word processor
                          by default, which wastes half the window on notes. -->
                     <Style TargetType="Paragraph">
                         <Setter Property="Margin" Value="0" />
                     </Style>
+                    <!-- New lists at the same indent a reopened list gets (ListIndent
+                         in the code, 24) and with no gap above and below: WPF's
+                         own Auto indent put the text far to the right, and its
+                         Auto margins made the list jump up and down a line
+                         when the note was reopened, as the RTF keeps neither. -->
+                    <Style TargetType="List">
+                        <Setter Property="Margin" Value="0" />
+                        <Setter Property="Padding" Value="24,0,0,0" />
+                    </Style>
                 </RichTextBox.Resources>
                 <RichTextBox.InputBindings>
                     <KeyBinding Key="N" Modifiers="Ctrl+Shift" Command="EditingCommands.ToggleNumbering" />
-                    <KeyBinding Key="L" Modifiers="Ctrl+Shift" Command="EditingCommands.ToggleBullets" />
-                </RichTextBox.InputBindings>
+                    <KeyBinding Key="L" Modifiers="Ctrl+Shift" Command="EditingCommands.ToggleBullets" />                </RichTextBox.InputBindings>
             </RichTextBox>
             </Grid>
             </Border>

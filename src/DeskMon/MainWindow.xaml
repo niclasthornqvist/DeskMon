@@ -348,19 +348,29 @@
                     </StackPanel>
                 </ToggleButton>
 
-                <!-- A cog: a circle with four spokes poking out of it. -->
+                <!-- A cog: a toothed wheel with a hole through the middle. -->
                 <ToggleButton x:Name="ToolSettings" Style="{StaticResource WidgetToolToggle}"
                               ToolTip="Settings&#x0a;The widget's readings, look and alerts, the windows, and how games are measured."
                               Click="ToolSettings_Click">
                     <StackPanel Orientation="Horizontal">
-                        <!-- Eight spokes, the wheel shaded, the hub solid. -->
+                        <!-- Eight square-ended teeth round a shaded wheel, and an
+                             open hole for the axle. The 1.82.0 icon - a ring with
+                             eight thin spokes outside it - read as a sun, not a cog:
+                             it's the teeth and the hole that say "gear". The shade
+                             is even-odd (F0), so the hole stays open. -->
                         <Grid>
-                            <Path Style="{StaticResource WidgetToolShade}" Data="M4,7.5 A3.5,3.5 0 1 1 11,7.5 A3.5,3.5 0 1 1 4,7.5 Z" />
-                            <Path Style="{StaticResource WidgetToolFill}" Data="M6,7.5 A1.5,1.5 0 1 1 9,7.5 A1.5,1.5 0 1 1 6,7.5 Z" />
+                            <Path Style="{StaticResource WidgetToolShade}"
+                                  Data="F0 M6.26,2.86 L6.45,0.88 L8.55,0.88 L8.74,2.86 L9.9,3.34 L11.44,2.08 L12.92,3.56 L11.66,5.1
+                                        L12.14,6.26 L14.12,6.45 L14.12,8.55 L12.14,8.74 L11.66,9.9 L12.92,11.44 L11.44,12.92 L9.9,11.66
+                                        L8.74,12.14 L8.55,14.12 L6.45,14.12 L6.26,12.14 L5.1,11.66 L3.56,12.92 L2.08,11.44 L3.34,9.9
+                                        L2.86,8.74 L0.88,8.55 L0.88,6.45 L2.86,6.26 L3.34,5.1 L2.08,3.56 L3.56,2.08 L5.1,3.34 Z
+                                        M5.5,7.5 A2,2 0 1 1 9.5,7.5 A2,2 0 1 1 5.5,7.5 Z" />
                             <Path Style="{StaticResource WidgetToolIcon}"
-                                  Data="M4,7.5 A3.5,3.5 0 1 1 11,7.5 A3.5,3.5 0 1 1 4,7.5
-                                        M7.5,1 V4 M7.5,11 V14 M1,7.5 H4 M11,7.5 H14
-                                        M2.9,2.9 L5,5 M12.1,2.9 L10,5 M2.9,12.1 L5,10 M12.1,12.1 L10,10" />
+                                  Data="M6.26,2.86 L6.45,0.88 L8.55,0.88 L8.74,2.86 L9.9,3.34 L11.44,2.08 L12.92,3.56 L11.66,5.1
+                                        L12.14,6.26 L14.12,6.45 L14.12,8.55 L12.14,8.74 L11.66,9.9 L12.92,11.44 L11.44,12.92 L9.9,11.66
+                                        L8.74,12.14 L8.55,14.12 L6.45,14.12 L6.26,12.14 L5.1,11.66 L3.56,12.92 L2.08,11.44 L3.34,9.9
+                                        L2.86,8.74 L0.88,8.55 L0.88,6.45 L2.86,6.26 L3.34,5.1 L2.08,3.56 L3.56,2.08 L5.1,3.34 Z
+                                        M5.5,7.5 A2,2 0 1 1 9.5,7.5 A2,2 0 1 1 5.5,7.5 Z" />
                         </Grid>
                         <TextBlock Text="CFG" />
                     </StackPanel>

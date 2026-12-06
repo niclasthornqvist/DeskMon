@@ -169,7 +169,8 @@ public sealed class NotesStore
         {
             string name = $"{SafeFileName(game)}~{Guid.NewGuid():N}.json";
             AtomicFile.WriteAllText(Path.Combine(HeldFolder, name),
-                                    System.Text.Json.JsonSerializer.Serialize(new HeldNote(game, heading, text)));
+                                    // Precompiled type information, no reflection - see JsonTypes.
+                                    System.Text.Json.JsonSerializer.Serialize(new HeldNote(game, heading, text), JsonTypes.Default.HeldNote));
             return true;
         }
         catch (Exception ex)
@@ -193,7 +194,7 @@ public sealed class NotesStore
                 // One that can't be read stays on disk and doesn't stop the rest.
                 try
                 {
-                    if (System.Text.Json.JsonSerializer.Deserialize<HeldNote>(File.ReadAllText(file)) is { } note)
+                    if (System.Text.Json.JsonSerializer.Deserialize(File.ReadAllText(file), JsonTypes.Default.HeldNote) is { } note)
                         notes.Add(note with { Path = file });
                 }
                 catch (Exception ex)

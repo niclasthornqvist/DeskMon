@@ -296,26 +296,81 @@
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
+                <!-- Layered rather than one flat square, in the dropdowns' glass
+                     look: an accent rim, an accent tint fading down inside the
+                     empty box, a glow round the rim on hover, and when ticked a
+                     glossy accent fill with a glow and a bold round-capped tick.
+                     The box sinks a little while pressed, so a click shows at
+                     once. Two px larger than before, for the detail to read. -->
                 <ControlTemplate TargetType="CheckBox">
                     <StackPanel Orientation="Horizontal" Background="Transparent">
-                        <Border x:Name="Box" Width="13" Height="13" CornerRadius="3"
-                                Background="{DynamicResource Theme.Ov.1A}" BorderBrush="{DynamicResource Theme.Ov.59}"
-                                BorderThickness="1" VerticalAlignment="Center">
-                            <Path x:Name="Tick" Data="M0,3 L2.5,6 L7,0.5"
-                                  Stroke="{DynamicResource Theme.OnAccent}" StrokeThickness="1.6"
-                                  Stretch="None" Visibility="Collapsed"
-                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        <Grid x:Name="BoxHost" Width="15" Height="15" VerticalAlignment="Center"
+                              RenderTransformOrigin="0.5,0.5">
+                            <!-- The glow, a rim of its own with the shadow: an
+                                 effect on the box itself would blur the tick. -->
+                            <Border x:Name="Glow" Opacity="0" CornerRadius="4" BorderThickness="1"
+                                    BorderBrush="{DynamicResource Theme.Accent.80}">
+                                <Border.Effect>
+                                    <DropShadowEffect ShadowDepth="0" BlurRadius="8" Opacity="0.9"
+                                                      Color="{DynamicResource Theme.AccentColor.80}" />
+                                </Border.Effect>
+                            </Border>
+                            <Border x:Name="Box" CornerRadius="4" BorderThickness="1"
+                                    Background="{DynamicResource Theme.Ov.1A}" BorderBrush="{DynamicResource Theme.Accent.40}" />
+                            <Border x:Name="Tint" CornerRadius="3" Margin="1">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Offset="0" Color="{DynamicResource Theme.AccentColor.40}" />
+                                        <GradientStop Offset="1" Color="#00000000" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <!-- Gloss over the top half of a ticked box. White at
+                                 low strength, so it lightens any accent alike. -->
+                            <Border x:Name="Gloss" Visibility="Collapsed" CornerRadius="3,3,0,0" Margin="1,1,1,0"
+                                    Height="6.5" VerticalAlignment="Top">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Offset="0" Color="#55FFFFFF" />
+                                        <GradientStop Offset="1" Color="#10FFFFFF" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <Path x:Name="Tick" Data="M3.8,7.6 L6.4,10.2 L11.2,4.9"
+                                  Stroke="{DynamicResource Theme.OnAccent}" StrokeThickness="2"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Visibility="Collapsed" />
+                        </Grid>
                         <ContentPresenter Margin="7,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Theme.Ov.99}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Theme.Accent.80}" />
+                            <Setter TargetName="Glow" Property="Opacity" Value="0.6" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Box" Property="Background" Value="{DynamicResource Theme.Accent}" />
                             <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Theme.Accent}" />
+                            <Setter TargetName="Tint" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="Gloss" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Glow" Property="Opacity" Value="0.8" />
+                        </Trigger>
+                        <!-- After both, so it wins over them: hovered and ticked
+                             together glow at full strength. -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsChecked" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Glow" Property="Opacity" Value="1" />
+                        </MultiTrigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="BoxHost" Property="RenderTransform">
+                                <Setter.Value>
+                                    <ScaleTransform ScaleX="0.88" ScaleY="0.88" />
+                                </Setter.Value>
+                            </Setter>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -332,25 +387,71 @@
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
+                <!-- DarkCheckBox's layers, round: accent rim and fading tint,
+                     a glow on hover, a glossy accent fill with a glow when
+                     chosen, and a sink while pressed - so the twins still match. -->
                 <ControlTemplate TargetType="RadioButton">
                     <StackPanel Orientation="Horizontal" Background="Transparent">
-                        <Border x:Name="Box" Width="13" Height="13" CornerRadius="6.5"
-                                Background="{DynamicResource Theme.Ov.1A}" BorderBrush="{DynamicResource Theme.Ov.59}"
-                                BorderThickness="1" VerticalAlignment="Center">
-                            <Ellipse x:Name="Dot" Width="5" Height="5" Fill="{DynamicResource Theme.OnAccent}"
+                        <Grid x:Name="BoxHost" Width="15" Height="15" VerticalAlignment="Center"
+                              RenderTransformOrigin="0.5,0.5">
+                            <Ellipse x:Name="Glow" Opacity="0" StrokeThickness="1" Stroke="{DynamicResource Theme.Accent.80}">
+                                <Ellipse.Effect>
+                                    <DropShadowEffect ShadowDepth="0" BlurRadius="8" Opacity="0.9"
+                                                      Color="{DynamicResource Theme.AccentColor.80}" />
+                                </Ellipse.Effect>
+                            </Ellipse>
+                            <Ellipse x:Name="Box" StrokeThickness="1"
+                                     Fill="{DynamicResource Theme.Ov.1A}" Stroke="{DynamicResource Theme.Accent.40}" />
+                            <Ellipse x:Name="Tint" Margin="1">
+                                <Ellipse.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Offset="0" Color="{DynamicResource Theme.AccentColor.40}" />
+                                        <GradientStop Offset="1" Color="#00000000" />
+                                    </LinearGradientBrush>
+                                </Ellipse.Fill>
+                            </Ellipse>
+                            <!-- Gloss: a pale wash fading down the chosen circle. -->
+                            <Ellipse x:Name="Gloss" Visibility="Collapsed" Margin="1">
+                                <Ellipse.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Offset="0" Color="#55FFFFFF" />
+                                        <GradientStop Offset="0.5" Color="#10FFFFFF" />
+                                        <GradientStop Offset="1" Color="#00FFFFFF" />
+                                    </LinearGradientBrush>
+                                </Ellipse.Fill>
+                            </Ellipse>
+                            <Ellipse x:Name="Dot" Width="6" Height="6" Fill="{DynamicResource Theme.OnAccent}"
                                      Visibility="Collapsed"
                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        </Grid>
                         <ContentPresenter Margin="7,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Theme.Ov.99}" />
+                            <Setter TargetName="Box" Property="Stroke" Value="{DynamicResource Theme.Accent.80}" />
+                            <Setter TargetName="Glow" Property="Opacity" Value="0.6" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource Theme.Accent}" />
-                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Theme.Accent}" />
+                            <Setter TargetName="Box" Property="Fill" Value="{DynamicResource Theme.Accent}" />
+                            <Setter TargetName="Box" Property="Stroke" Value="{DynamicResource Theme.Accent}" />
+                            <Setter TargetName="Tint" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="Gloss" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Glow" Property="Opacity" Value="0.8" />
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsChecked" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Glow" Property="Opacity" Value="1" />
+                        </MultiTrigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="BoxHost" Property="RenderTransform">
+                                <Setter.Value>
+                                    <ScaleTransform ScaleX="0.88" ScaleY="0.88" />
+                                </Setter.Value>
+                            </Setter>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -560,16 +661,46 @@
          renders light, which looks broken in a dark window. -->
     <Style x:Key="DarkComboItem" TargetType="ComboBoxItem">
         <Setter Property="Foreground" Value="{DynamicResource Theme.Text}" />
-        <Setter Property="Padding" Value="8,4" />
+        <!-- 10 at the left, not 8: room after the selection bar, which sits
+             3 px in from the row's edge. -->
+        <Setter Property="Padding" Value="10,4,8,4" />
         <Setter Property="Template">
             <Setter.Value>
+                <!-- Rows in the Notes game list's style: rounded and inset from
+                     the list's edge, a soft wash on hover, and the chosen row
+                     marked by a fading accent wash with a glowing accent bar -
+                     so the list says which one is current, not only which one
+                     is under the mouse. -->
                 <ControlTemplate TargetType="ComboBoxItem">
-                    <Border x:Name="Back" Background="Transparent" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter />
-                    </Border>
+                    <Grid Margin="4,1">
+                        <Border x:Name="Back" Background="Transparent" CornerRadius="{DynamicResource Theme.CornerSmall}" />
+                        <Border x:Name="Wash" Visibility="Collapsed" CornerRadius="{DynamicResource Theme.CornerSmall}">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Offset="0" Color="{DynamicResource Theme.AccentColor.40}" />
+                                    <GradientStop Offset="1" Color="{DynamicResource Theme.AccentColor.14}" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <!-- 3 px in from the row's edge, not flush on its rounded corner. -->
+                        <Border x:Name="Bar" Visibility="Collapsed" Width="3" CornerRadius="1.5" Margin="3,3,0,3"
+                                HorizontalAlignment="Left" Background="{DynamicResource Theme.Accent}">
+                            <Border.Effect>
+                                <DropShadowEffect ShadowDepth="0" BlurRadius="6" Opacity="0.9"
+                                                  Color="{DynamicResource Theme.AccentColor.80}" />
+                            </Border.Effect>
+                        </Border>
+                        <Border Padding="{TemplateBinding Padding}">
+                            <ContentPresenter />
+                        </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.2E}" />
+                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.26}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Wash" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -836,7 +967,9 @@
          virtualizes: just the rows on screen are built, rather than a few
          hundred fonts loaded the first time the list opens. -->
     <DataTemplate x:Key="FontPreviewItem">
-        <TextBlock Text="{Binding}" FontFamily="{Binding}" />
+        <!-- Trimmed: in a list of fixed width a long name ends in "…" instead
+             of being cut off mid-letter. -->
+        <TextBlock Text="{Binding}" FontFamily="{Binding}" TextTrimming="CharacterEllipsis" />
     </DataTemplate>
 
     <!-- A game with its icon before the name, for the notes' and sessions'
@@ -859,16 +992,50 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBoxItem">
+                    <!-- The same row as DarkComboItem - inset, hover wash,
+                         accent wash and bar on the chosen game - so the game
+                         pickers don't fall out of step with every other list. -->
                     <StackPanel>
-                        <Border x:Name="Back" Background="Transparent" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter />
+                        <Grid Margin="4,1">
+                            <Border x:Name="Back" Background="Transparent" CornerRadius="{DynamicResource Theme.CornerSmall}" />
+                            <Border x:Name="Wash" Visibility="Collapsed" CornerRadius="{DynamicResource Theme.CornerSmall}">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Offset="0" Color="{DynamicResource Theme.AccentColor.40}" />
+                                        <GradientStop Offset="1" Color="{DynamicResource Theme.AccentColor.14}" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <!-- 3 px in from the row's edge, as in DarkComboItem. -->
+                            <Border x:Name="Bar" Visibility="Collapsed" Width="3" CornerRadius="1.5" Margin="3,4,0,4"
+                                    HorizontalAlignment="Left" Background="{DynamicResource Theme.Accent}">
+                                <Border.Effect>
+                                    <DropShadowEffect ShadowDepth="0" BlurRadius="6" Opacity="0.9"
+                                                      Color="{DynamicResource Theme.AccentColor.80}" />
+                                </Border.Effect>
+                            </Border>
+                            <Border Padding="{TemplateBinding Padding}">
+                                <ContentPresenter />
+                            </Border>
+                        </Grid>
+                        <!-- Fading at both ends, like the toolbar's dividers. -->
+                        <Border x:Name="Rule" Height="1" Margin="8,4,8,4" Visibility="Collapsed">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Offset="0" Color="#00000000" />
+                                    <GradientStop Offset="0.5" Color="{DynamicResource Theme.AccentColor.70}" />
+                                    <GradientStop Offset="1" Color="#00000000" />
+                                </LinearGradientBrush>
+                            </Border.Background>
                         </Border>
-                        <Border x:Name="Rule" Height="1" Margin="8,4,8,4"
-                                Background="{DynamicResource Theme.Ov.33}" Visibility="Collapsed" />
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.2E}" />
+                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.26}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Wash" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <!-- No item before it: the first row of the list. -->
                         <DataTrigger Binding="{Binding RelativeSource={RelativeSource PreviousData}}" Value="{x:Null}">
@@ -914,13 +1081,61 @@
                                       IsChecked="{Binding IsDropDownOpen, Mode=TwoWay,
                                                   RelativeSource={RelativeSource TemplatedParent}}">
                             <ToggleButton.Template>
+                                <!-- A glassy box with an accent rim, like the Notes
+                                     toolbar's card: an accent tint fading down over the
+                                     ground, a glow round the rim on hover, and the rim,
+                                     arrow and glow at full accent while the list is
+                                     open - so the box says it can be clicked, and
+                                     which one the open list belongs to. -->
                                 <ControlTemplate TargetType="ToggleButton">
-                                    <Border Background="{DynamicResource Theme.Ov.1A}" BorderBrush="{DynamicResource Theme.Ov.33}"
-                                            BorderThickness="1" CornerRadius="{DynamicResource Theme.CornerSmall}">
-                                        <Path Data="M 0 0 L 4 4 L 8 0 Z" Fill="{DynamicResource Theme.TextDim}"
-                                              HorizontalAlignment="Right" Margin="0,0,8,0"
-                                              VerticalAlignment="Center" />
-                                    </Border>
+                                    <Grid>
+                                        <Border x:Name="Glow" Opacity="0" BorderThickness="1"
+                                                BorderBrush="{DynamicResource Theme.Accent.80}"
+                                                CornerRadius="{DynamicResource Theme.CornerSmall}">
+                                            <Border.Effect>
+                                                <DropShadowEffect ShadowDepth="0" BlurRadius="8" Opacity="0.9"
+                                                                  Color="{DynamicResource Theme.AccentColor.80}" />
+                                            </Border.Effect>
+                                        </Border>
+                                        <Border x:Name="Box" Background="{DynamicResource Theme.Ov.1A}"
+                                                BorderBrush="{DynamicResource Theme.Accent.40}"
+                                                BorderThickness="1" CornerRadius="{DynamicResource Theme.CornerSmall}">
+                                            <Grid>
+                                                <Border CornerRadius="{DynamicResource Theme.CornerSmall}">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                            <GradientStop Offset="0" Color="{DynamicResource Theme.AccentColor.14}" />
+                                                            <GradientStop Offset="1" Color="#00000000" />
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                </Border>
+                                                <Path x:Name="Arrow" Data="M 0 0 L 4 4 L 8 0 Z" Fill="{DynamicResource Theme.TextDim}"
+                                                      HorizontalAlignment="Right" Margin="0,0,8,0"
+                                                      VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5" />
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Glow" Property="Opacity" Value="0.6" />
+                                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Theme.Accent.80}" />
+                                            <Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource Theme.Accent}" />
+                                        </Trigger>
+                                        <!-- Open: the arrow turns to point back up,
+                                             the way to close the list. -->
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="Glow" Property="Opacity" Value="1" />
+                                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Theme.Accent}" />
+                                            <Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource Theme.Accent}" />
+                                            <!-- The whole transform swapped: a trigger
+                                                 can't reach into a transform by name. -->
+                                            <Setter TargetName="Arrow" Property="RenderTransform">
+                                                <Setter.Value>
+                                                    <RotateTransform Angle="180" />
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
                                 </ControlTemplate>
                             </ToggleButton.Template>
                         </ToggleButton>
@@ -938,15 +1153,31 @@
                             <!-- Capped and scrolled: the notepad's font list holds
                                  every installed font, which unbounded ran off the
                                  bottom of the screen. -->
-                            <Border Background="{DynamicResource Theme.Popup}" BorderBrush="{DynamicResource Theme.Ov.40}" BorderThickness="1"
-                                    MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
-                                    MaxHeight="{TemplateBinding MaxDropDownHeight}">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                              HorizontalScrollBarVisibility="Disabled"
-                                              CanContentScroll="True">
-                                    <ItemsPresenter />
-                                </ScrollViewer>
-                            </Border>
+                            <!-- Named so a picker whose rows vary in width (the
+                                 notes' font list) can fix the list's width in code. -->
+                            <!-- Rounded, with an accent rim and a soft shadow, a few
+                                 pixels below the box so it reads as lifted off the
+                                 window. The shadow is a separate layer behind, not an
+                                 effect on the list: an effect on the list itself
+                                 would blur its text. The margin is the shadow's room
+                                 - the popup clips at its own edge. -->
+                            <Grid Margin="0,3,10,12">
+                                <Border CornerRadius="6" Background="{DynamicResource Theme.Popup}">
+                                    <Border.Effect>
+                                        <DropShadowEffect ShadowDepth="3" BlurRadius="12" Opacity="0.5" Color="Black" />
+                                    </Border.Effect>
+                                </Border>
+                                <Border x:Name="DropDownBorder" CornerRadius="6" Padding="0,4"
+                                        Background="{DynamicResource Theme.Popup}" BorderBrush="{DynamicResource Theme.Accent.50}" BorderThickness="1"
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled"
+                                                  CanContentScroll="True">
+                                        <ItemsPresenter />
+                                    </ScrollViewer>
+                                </Border>
+                            </Grid>
                         </Popup>
                     </Grid>
                 </ControlTemplate>

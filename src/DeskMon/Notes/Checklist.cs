@@ -35,6 +35,17 @@ internal static class Checklist
     /// </summary>
     private static readonly FontFamily BoxFont = new("Segoe UI Symbol");
 
+    /// <summary>
+    /// The boxes' colours, from the notes window's theme: an open box in a
+    /// softer accent, a ticked one in the full accent. Plain text-coloured
+    /// boxes looked flat beside everything else in the accent. Set by the
+    /// window before any note is loaded; null leaves the boxes' colour alone.
+    /// The colour is saved in the RTF like any text colour, and Tidy puts the
+    /// current theme's back on load and on a theme change.
+    /// </summary>
+    public static SolidColorBrush? OpenBrush { get; set; }
+    public static SolidColorBrush? DoneBrush { get; set; }
+
     /// <summary>A little air between items, so a list of one-liners doesn't read as one paragraph.</summary>
     private const double ItemSpacing = 3;
 
@@ -52,7 +63,7 @@ internal static class Checklist
     /// </summary>
     public static void Tidy(Paragraph paragraph)
     {
-        if (!IsItem(paragraph, out _, out var boxStart, out var boxEnd))
+        if (!IsItem(paragraph, out bool done, out var boxStart, out var boxEnd))
         {
             // Only the exact layout an item gets is taken off - a hanging
             // indent set some other way, by pasting from Word say, is left be.
@@ -69,6 +80,11 @@ internal static class Checklist
         if (box.GetPropertyValue(TextElement.FontFamilyProperty) is not FontFamily font
             || !font.Source.Equals(BoxFont.Source, StringComparison.OrdinalIgnoreCase))
             box.ApplyPropertyValue(TextElement.FontFamilyProperty, BoxFont);
+
+        // Only when it differs: every property set is an edit and an undo step.
+        if ((done ? DoneBrush : OpenBrush) is { } colour
+            && !(box.GetPropertyValue(TextElement.ForegroundProperty) is SolidColorBrush now && now.Color == colour.Color))
+            box.ApplyPropertyValue(TextElement.ForegroundProperty, colour);
 
         double indent = HangingIndent(paragraph, boxStart);
         if (Math.Abs(paragraph.TextIndent + indent) > 0.5 || Math.Abs(paragraph.Margin.Left - indent) > 0.5

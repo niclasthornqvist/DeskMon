@@ -39,7 +39,6 @@ public partial class PicturesWindow : PanelWindow
     private readonly UiTheme _theme;
     private readonly NotesWindow _notes;
 
-    private readonly DispatcherTimer _placementSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private bool _allowClose;
 
     /// <summary>
@@ -234,7 +233,6 @@ public partial class PicturesWindow : PanelWindow
         };
 
         _disarm.Tick += (_, _) => Disarm();
-        _placementSave.Tick += (_, _) => SavePlacementNow();
         Closing += OnClosing;
         LocationChanged += (_, _) => { PushToNotes(); QueuePlacementSave(); };
         SizeChanged += (_, _) => { PushToNotes(); QueuePlacementSave(); };
@@ -1580,26 +1578,13 @@ public partial class PicturesWindow : PanelWindow
 
     public void AllowClose() => _allowClose = true;
 
-    private void QueuePlacementSave()
+    /// <summary>Where PanelWindow's delayed placement save lands - see PanelWindow.SavePlacementNow.</summary>
+    protected override void StorePlacement(double left, double top, double width, double height)
     {
-        _placementSave.Stop();
-        _placementSave.Start();
-    }
-
-    private void SavePlacementNow()
-    {
-        if (!_placementSave.IsEnabled)
-            return;
-
-        _placementSave.Stop();
-
-        if (WindowState != WindowState.Normal || !IsVisible)
-            return;
-
-        _settings.PicturesLeft = Left;
-        _settings.PicturesTop = Top;
-        _settings.PicturesWidth = Width;
-        _settings.PicturesHeight = Height;
+        _settings.PicturesLeft = left;
+        _settings.PicturesTop = top;
+        _settings.PicturesWidth = width;
+        _settings.PicturesHeight = height;
         _settings.Save();
     }
 

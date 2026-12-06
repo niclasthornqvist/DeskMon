@@ -800,6 +800,9 @@ public sealed class AppSettings
         WriteIndented = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
+        // Precompiled type information rather than reflection - see JsonTypes.
+        // Read at startup, on the UI thread, before the widget can show.
+        TypeInfoResolver = JsonTypes.Default,
     };
 
     public static AppSettings Load()

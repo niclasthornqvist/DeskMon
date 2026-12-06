@@ -626,7 +626,8 @@ internal static class Achievements
 
         public static string FilePath => Path.Combine(DataFolder.Root, "achievements.json");
 
-        private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+        // Type information precompiled rather than found by reflection - see JsonTypes.
+        private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, TypeInfoResolver = JsonTypes.Default };
 
         /// <summary>
         /// The book, or null when the file is there but can't be read right now

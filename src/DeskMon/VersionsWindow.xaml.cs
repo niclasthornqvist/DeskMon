@@ -28,12 +28,6 @@ public partial class VersionsWindow : PanelWindow
     private readonly AppSettings _settings;
     private readonly UiTheme _theme;
 
-    /// <summary>
-    /// Collapses a drag or resize into one write, as the other panel windows
-    /// do - WPF raises those events once per mouse move.
-    /// </summary>
-    private readonly DispatcherTimer _placementSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
-
     private bool _allowClose;
 
     public VersionsWindow(AppSettings settings, UiTheme theme)
@@ -68,8 +62,6 @@ public partial class VersionsWindow : PanelWindow
         BuildHistory();
         _ = ShowRequirementsAsync();
         RefreshUpdate();
-
-        _placementSave.Tick += (_, _) => SavePlacementNow();
 
         Closing += OnClosing;
         LocationChanged += (_, _) => QueuePlacementSave();
@@ -665,31 +657,13 @@ public partial class VersionsWindow : PanelWindow
         Activate();
     }
 
-    /// <summary>Restarts the delay, so the write lands once the window stops moving.</summary>
-    private void QueuePlacementSave()
+    /// <summary>Where PanelWindow's delayed placement save lands - see PanelWindow.SavePlacementNow.</summary>
+    protected override void StorePlacement(double left, double top, double width, double height)
     {
-        _placementSave.Stop();
-        _placementSave.Start();
-    }
-
-    private void SavePlacementNow()
-    {
-        if (!_placementSave.IsEnabled)
-            return;
-
-        _placementSave.Stop();
-        SavePlacement();
-    }
-
-    private void SavePlacement()
-    {
-        if (WindowState != WindowState.Normal || !IsVisible)
-            return;
-
-        _settings.VersionsLeft = Left;
-        _settings.VersionsTop = Top;
-        _settings.VersionsWidth = Width;
-        _settings.VersionsHeight = Height;
+        _settings.VersionsLeft = left;
+        _settings.VersionsTop = top;
+        _settings.VersionsWidth = width;
+        _settings.VersionsHeight = height;
         _settings.Save();
     }
 

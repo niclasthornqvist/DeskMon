@@ -73,8 +73,6 @@ public partial class SessionsWindow : PanelWindow
     public event Action? SessionDeleted;
 
     private Brush SelectedBrush => _theme.AccentSoft;
-
-    private readonly DispatcherTimer _placementSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private bool _allowClose;
     private bool _filling;   // the picker is being filled, not picked from
 
@@ -479,8 +477,6 @@ public partial class SessionsWindow : PanelWindow
         ChartPicker.ItemsSource = ChartMeasures.Select(m => m.Name).ToList();
         ChartPicker.SelectedIndex = Math.Max(0, Array.FindIndex(ChartMeasures, m => m.Key == _settings.SessionsChart));
         ChartPicker.SelectionChanged += ChartPicker_SelectionChanged;
-
-        _placementSave.Tick += (_, _) => SavePlacementNow();
         _deleteArmed.Tick += (_, _) => DisarmDelete();
         Closing += OnClosing;
 
@@ -2837,26 +2833,13 @@ public partial class SessionsWindow : PanelWindow
 
     public void AllowClose() => _allowClose = true;
 
-    private void QueuePlacementSave()
+    /// <summary>Where PanelWindow's delayed placement save lands - see PanelWindow.SavePlacementNow.</summary>
+    protected override void StorePlacement(double left, double top, double width, double height)
     {
-        _placementSave.Stop();
-        _placementSave.Start();
-    }
-
-    private void SavePlacementNow()
-    {
-        if (!_placementSave.IsEnabled)
-            return;
-
-        _placementSave.Stop();
-
-        if (WindowState != WindowState.Normal || !IsVisible)
-            return;
-
-        _settings.SessionsLeft = Left;
-        _settings.SessionsTop = Top;
-        _settings.SessionsWidth = Width;
-        _settings.SessionsHeight = Height;
+        _settings.SessionsLeft = left;
+        _settings.SessionsTop = top;
+        _settings.SessionsWidth = width;
+        _settings.SessionsHeight = height;
         _settings.Save();
     }
 

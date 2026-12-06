@@ -33,12 +33,6 @@ public partial class HardwareWindow : PanelWindow
     private readonly UiTheme _theme;
     private readonly List<InfoRow> _rows = new();
 
-    /// <summary>
-    /// Collapses a drag or resize into one write, the way the notes window
-    /// does.
-    /// </summary>
-    private readonly DispatcherTimer _placementSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
-
     private bool _allowClose;
 
     /// <summary>
@@ -73,8 +67,6 @@ public partial class HardwareWindow : PanelWindow
         // counting from now" - gets its own menu. Handled here, once, rather
         // than in the row template, since only those rows ever have one.
         Rows.MouseRightButtonUp += Rows_MouseRightButtonUp;
-
-        _placementSave.Tick += (_, _) => SavePlacementNow();
 
         Closing += OnClosing;
 
@@ -1049,32 +1041,13 @@ public partial class HardwareWindow : PanelWindow
         Activate();
     }
 
-    /// <summary>Restarts the delay, so the write lands once the window stops moving.</summary>
-    private void QueuePlacementSave()
+    /// <summary>Where PanelWindow's delayed placement save lands - see PanelWindow.SavePlacementNow.</summary>
+    protected override void StorePlacement(double left, double top, double width, double height)
     {
-        _placementSave.Stop();
-        _placementSave.Start();
-    }
-
-    /// <summary>Writes a pending placement change now, if there is one.</summary>
-    private void SavePlacementNow()
-    {
-        if (!_placementSave.IsEnabled)
-            return;
-
-        _placementSave.Stop();
-        SavePlacement();
-    }
-
-    private void SavePlacement()
-    {
-        if (WindowState != WindowState.Normal || !IsVisible)
-            return;
-
-        _settings.HardwareLeft = Left;
-        _settings.HardwareTop = Top;
-        _settings.HardwareWidth = Width;
-        _settings.HardwareHeight = Height;
+        _settings.HardwareLeft = left;
+        _settings.HardwareTop = top;
+        _settings.HardwareWidth = width;
+        _settings.HardwareHeight = height;
         _settings.Save();
     }
 

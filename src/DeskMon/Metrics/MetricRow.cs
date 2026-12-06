@@ -963,10 +963,11 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
         // bool twice, several properties a row, every row, every tick.
         if (EqualityComparer<T>.Default.Equals(field, value)) return;
         field = value;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        // Shared args rather than a new one per change - see ChangeArgs.
+        PropertyChanged?.Invoke(this, ChangeArgs.For(name));
     }
 
     /// <summary>A null name is WPF's "every property on this object changed".</summary>
     private void Set(string? name)
-        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        => PropertyChanged?.Invoke(this, ChangeArgs.For(name));
 }

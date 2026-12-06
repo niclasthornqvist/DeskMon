@@ -218,11 +218,11 @@ if ($stale) {
     & logman stop DeskMon -ets | Out-Null
 }
 
-# The single-file exe unpacks its two native helpers (LibreHardwareMonitor's
-# Mono.Posix ones) into %TEMP%\.net\DeskMon\<hash> the first time each build
-# starts, and each build gets a new hash, so every rebuild used to leave
-# another 1.6 MB folder behind for good. DeskMon is stopped by now, so nothing has them open; the
-# next start unpacks one fresh copy.
+# Builds before 1.83.0 unpacked two native helpers (LibreHardwareMonitor's
+# Mono.Posix ones) into %TEMP%\.net\DeskMon\<hash> on each build's first
+# start, a new 1.6 MB folder per build. They are left out of the exe now
+# (see DeskMon.csproj), so nothing is unpacked any more; this only clears
+# what the older builds left. DeskMon is stopped by now, so nothing has them open.
 $extracted = Join-Path $env:TEMP '.net\DeskMon'
 if (Test-Path $extracted) {
     Remove-Item $extracted -Recurse -Force -ErrorAction SilentlyContinue

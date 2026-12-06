@@ -62,9 +62,6 @@ public partial class SettingsWindow : PanelWindow
     /// </summary>
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromMilliseconds(700) };
 
-    /// <summary>Same idea for a drag or a resize, as in the other windows.</summary>
-    private readonly DispatcherTimer _placementSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
-
     private bool _allowClose;
 
     /// <summary>One per tick box: re-reads its value from the settings. See <see cref="RefreshValues"/>.</summary>
@@ -104,7 +101,6 @@ public partial class SettingsWindow : PanelWindow
         Note("Changes apply and save at once. Some settings may need a reload.");
 
         _save.Tick += (_, _) => SaveNow();
-        _placementSave.Tick += (_, _) => SavePlacementNow();
 
         Closing += OnClosing;
         IsVisibleChanged += (_, _) =>
@@ -864,6 +860,16 @@ public partial class SettingsWindow : PanelWindow
         {
             if (combo.SelectedItem is string chosen)
                 Commit(setting, property, chosen);
+        };
+
+        // A fixed list width, set on opening: the list virtualizes, so it was
+        // only as wide as the widest name on screen and grew and shrank while
+        // scrolling. Never narrower than the box itself, whose width is only
+        // known once laid out.
+        combo.DropDownOpened += (_, _) =>
+        {
+            if (combo.Template.FindName("DropDownBorder", combo) is Border list)
+                list.Width = Math.Max(260, combo.ActualWidth);
         };
 
         return combo;
@@ -1697,30 +1703,13 @@ public partial class SettingsWindow : PanelWindow
         Activate();
     }
 
-    private void QueuePlacementSave()
+    /// <summary>Where PanelWindow's delayed placement save lands - see PanelWindow.SavePlacementNow.</summary>
+    protected override void StorePlacement(double left, double top, double width, double height)
     {
-        _placementSave.Stop();
-        _placementSave.Start();
-    }
-
-    private void SavePlacementNow()
-    {
-        if (!_placementSave.IsEnabled)
-            return;
-
-        _placementSave.Stop();
-        SavePlacement();
-    }
-
-    private void SavePlacement()
-    {
-        if (WindowState != WindowState.Normal || !IsVisible)
-            return;
-
-        _settings.SettingsLeft = Left;
-        _settings.SettingsTop = Top;
-        _settings.SettingsWidth = Width;
-        _settings.SettingsHeight = Height;
+        _settings.SettingsLeft = left;
+        _settings.SettingsTop = top;
+        _settings.SettingsWidth = width;
+        _settings.SettingsHeight = height;
         _settings.Save();
     }
 

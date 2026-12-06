@@ -180,10 +180,12 @@ public sealed class SensorHub : IDisposable
     // found what it expected: anything different in a later version and
     // nothing is touched - the GPU is read exactly as before.
 
-    private System.Reflection.MethodInfo? _nvmlPowerUsage;
-    private object? _nvmlDevice;
-    private ISensor? _nvmlPowerSensor;
-    private System.Reflection.PropertyInfo? _sensorValue;   // the library's Sensor is internal; ISensor.Value has no setter
+    // Bound once into delegates rather than called through MethodInfo.Invoke
+    // and PropertyInfo.SetValue on each refresh: those took a new argument
+    // array and boxed the device and both values every time, for a call made
+    // all day.
+    private Func<int?>? _readNvmlPower;          // NvmlDeviceGetPowerUsage on the handle taken from the library
+    private Action<float?>? _setPowerSensor;     // the library's Sensor is internal; ISensor.Value has no setter
 
     private void SkipNvidiaPcieTraffic()
     {
@@ -206,8 +208,18 @@ public sealed class SensorHub : IDisposable
                 || power.GetParameters() is not [var parameter] || parameter.ParameterType != device.GetType())
                 return;
 
+            // Built before the handle is taken: should either fail to bind,
+            // the catch below leaves the library reading the card as before.
+            // An expression for the call, as its parameter is the library's
+            // internal NvmlDevice struct, which no delegate type here can name;
+            // the setter binds directly, closed over the sensor.
+            var call = System.Linq.Expressions.Expression.Call(
+                power, System.Linq.Expressions.Expression.Constant(device, device.GetType()));
+            var read = System.Linq.Expressions.Expression.Lambda<Func<int?>>(call).Compile();
+            var set = value.SetMethod.CreateDelegate<Action<float?>>(powerSensor);
+
             handle.SetValue(gpu, null);
-            (_nvmlPowerUsage, _nvmlDevice, _nvmlPowerSensor, _sensorValue) = (power, device, powerSensor, value);
+            (_readNvmlPower, _setPowerSensor) = (read, set);
         }
         catch
         {
@@ -218,21 +230,21 @@ public sealed class SensorHub : IDisposable
     /// <summary>The power the library no longer reads itself - see SkipNvidiaPcieTraffic. Under _gate.</summary>
     private void ReadNvidiaPower()
     {
-        if (_nvmlPowerUsage is null || _nvmlPowerSensor is null || _sensorValue is null)
+        if (_readNvmlPower is null || _setPowerSensor is null)
             return;
 
         float? watts = null;   // n/a, like any sensor that stops answering
         try
         {
             // Milliwatts, as the library converts them for its own sensor.
-            if (_nvmlPowerUsage.Invoke(null, new[] { _nvmlDevice }) is int milliwatts)
+            if (_readNvmlPower() is int milliwatts)
                 watts = milliwatts / 1000f;
         }
         catch { }
 
         try
         {
-            _sensorValue.SetValue(_nvmlPowerSensor, watts);
+            _setPowerSensor(watts);
         }
         catch { }
     }

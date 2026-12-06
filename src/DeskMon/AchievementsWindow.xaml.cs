@@ -28,7 +28,6 @@ public partial class AchievementsWindow : PanelWindow
 {
     private readonly AppSettings _settings;
     private readonly UiTheme _theme;
-    private readonly DispatcherTimer _placementSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     /// <summary>Waits for a theme change to settle before the cards are made again - see the constructor.</summary>
     private readonly DispatcherTimer _retheme = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -80,7 +79,6 @@ public partial class AchievementsWindow : PanelWindow
         Topmost = _settings.NotesAlwaysOnTop;
         DimDuringGames(_settings, () => _settings.AchievementsOpacity);
 
-        _placementSave.Tick += (_, _) => SavePlacementNow();
         _disarmClear.Tick += (_, _) => DisarmClear();
         // Put away half-asked, it opens again unarmed.
         IsVisibleChanged += (_, _) =>
@@ -838,25 +836,13 @@ public partial class AchievementsWindow : PanelWindow
         Activate();
     }
 
-    /// <summary>Restarts the delay, so the write lands once the window stops moving.</summary>
-    private void QueuePlacementSave()
+    /// <summary>Where PanelWindow's delayed placement save lands - see PanelWindow.SavePlacementNow.</summary>
+    protected override void StorePlacement(double left, double top, double width, double height)
     {
-        _placementSave.Stop();
-        _placementSave.Start();
-    }
-
-    private void SavePlacementNow()
-    {
-        if (!_placementSave.IsEnabled)
-            return;
-        _placementSave.Stop();
-        if (WindowState != WindowState.Normal || !IsVisible)
-            return;
-
-        _settings.AchievementsLeft = Left;
-        _settings.AchievementsTop = Top;
-        _settings.AchievementsWidth = Width;
-        _settings.AchievementsHeight = Height;
+        _settings.AchievementsLeft = left;
+        _settings.AchievementsTop = top;
+        _settings.AchievementsWidth = width;
+        _settings.AchievementsHeight = height;
         _settings.Save();
     }
 }
