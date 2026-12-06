@@ -613,6 +613,10 @@ public sealed class SensorHub : IDisposable
             _disk.Dispose();
         }
 
+        // Its own lock makes this safe beside a read still in flight - see
+        // NativeStats.Dispose. A read after it gets no page file figures.
+        _native.Dispose();
+
         // Waits for an in-flight read to finish first - at most a few
         // milliseconds, and it saves closing the library from underneath one.
         lock (_gate)

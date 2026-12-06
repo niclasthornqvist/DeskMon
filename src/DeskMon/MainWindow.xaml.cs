@@ -1445,11 +1445,27 @@ public partial class MainWindow : Window
                     GC.Collect(0, GCCollectionMode.Forced, blocking: true);
             }
         }
+        catch (Exception ex)
+        {
+            // This is async void: let out, a read or a draw that threw went to
+            // the crash handler and counted towards a restart. One bad tick
+            // should cost that tick; the next one tries again. Logged once
+            // per kind of error, as one that repeats would do so every tick.
+            string what = ex.GetType().Name + ": " + ex.Message;
+            if (what != _tickError)
+            {
+                _tickError = what;
+                App.Log("reading the sensors", ex);
+            }
+        }
         finally
         {
             _reading = false;
         }
     }
+
+    /// <summary>The last error a tick logged, so one that repeats every tick is written once - see OnTick.</summary>
+    private string? _tickError;
 
     /// <summary>When the strip may next be re-fitted - see <see cref="KeepColumnsInside"/>.</summary>
     private DateTime _nextColumnFit;
@@ -2119,6 +2135,20 @@ public partial class MainWindow : Window
     private string? _friendlyName;
 
     /// <summary>
+    /// The process's own name, for a process whose start time can't be read
+    /// (_friendlyStart is then default) - what tells it from another program
+    /// given the same pid later. Null when the start time was read.
+    /// </summary>
+    private string? _friendlyExe;
+
+    /// <summary>The process's name without ".exe", or null when it has gone.</summary>
+    private static string? ExeNameOf(Process process)
+    {
+        try { return process.ProcessName; }
+        catch { return null; }
+    }
+
+    /// <summary>
     /// <see cref="FriendlyName"/>, worked out once per process. It reads the
     /// executable's version info through MainModule, which lists every module
     /// in the game - hundreds - on the UI thread, and throws for a process an
@@ -2134,7 +2164,20 @@ public partial class MainWindow : Window
         }
         catch
         {
-            return FriendlyName(process);   // can't tell it apart from a reused pid; not kept
+            // No start time - anti-cheat refusing the handle. Kept by pid and
+            // process name instead: not kept at all, the exe's version info was
+            // read on the UI thread at every return to the game, the very stall
+            // the worker lookup in NameReady is there to avoid. The name tells
+            // a program given the pid later apart, if not a new copy of the game.
+            string? exe = ExeNameOf(process);
+            if (process.Id != _friendlyPid || _friendlyStart != default || exe is null || exe != _friendlyExe)
+            {
+                _friendlyName = FriendlyName(process);
+                _friendlyPid = process.Id;
+                _friendlyStart = default;
+                _friendlyExe = exe;
+            }
+            return _friendlyName;
         }
 
         if (process.Id != _friendlyPid || started != _friendlyStart)
@@ -2142,6 +2185,7 @@ public partial class MainWindow : Window
             _friendlyName = FriendlyName(process);
             _friendlyPid = process.Id;
             _friendlyStart = started;
+            _friendlyExe = null;
         }
 
         return _friendlyName;
@@ -2175,20 +2219,25 @@ public partial class MainWindow : Window
     {
         try
         {
-            var (started, name) = await Task.Run(() =>
+            // The name looked up even without a start time: giving up there
+            // left CachedFriendlyName to read the exe on the UI thread instead.
+            // Kept by process name then, as CachedFriendlyName does.
+            var (started, name, exe) = await Task.Run(() =>
             {
                 using var process = Process.GetProcessById(pid);
-                return (process.StartTime, FriendlyName(process));
+                DateTime? start = null;
+                try { start = process.StartTime; } catch { /* refused - see above */ }
+                return (start, FriendlyName(process), start is null ? ExeNameOf(process) : null);
             });
 
             _friendlyPid = pid;
-            _friendlyStart = started;
+            _friendlyStart = started ?? default;
+            _friendlyExe = exe;
             _friendlyName = name;
         }
         catch
         {
-            // Gone, or a start time it won't give: CachedFriendlyName does what
-            // it can as tracking starts.
+            // Gone: CachedFriendlyName does what it can as tracking starts.
         }
         finally
         {
@@ -3509,6 +3558,12 @@ public partial class MainWindow : Window
             _draggingSection = true;
             moving.IsDragging = true;
             Mouse.OverrideCursor = Horizontal ? Cursors.SizeWE : Cursors.SizeNS;
+
+            // The frame and the dimming follow the layout rather than the
+            // mouse: a move rebuilds the rows, and only after the next layout
+            // pass are they where they will be drawn.
+            ShowDragFrame();
+            RowsHost.LayoutUpdated += RowsHost_LayoutUpdatedWhileDragging;
         }
 
         // Across when the sections are side by side, down when stacked.
@@ -3557,7 +3612,17 @@ public partial class MainWindow : Window
         section.IsDragging = false;
 
         if (dragged)
+        {
             Mouse.OverrideCursor = null;   // only ever set by a drag
+
+            // Unhooked first, so clearing the dimming below - a redraw - isn't
+            // answered by dimming them all over again.
+            RowsHost.LayoutUpdated -= RowsHost_LayoutUpdatedWhileDragging;
+            _dragFrame?.Show(null);
+            foreach (var item in _visibleItems)
+                if (RowsHost.ItemContainerGenerator.ContainerFromItem(item) is UIElement box)
+                    box.ClearValue(OpacityProperty);
+        }
 
         if (Panel.IsMouseCaptured)
             Panel.ReleaseMouseCapture();
@@ -3591,6 +3656,79 @@ public partial class MainWindow : Window
 
         if (before != nowBefore)
             MoveSection(moving, before);
+    }
+
+    /// <summary>The frame around the dragged section; made on the first drag.</summary>
+    private DragFrame? _dragFrame;
+
+    /// <summary>
+    /// How strongly the other sections show while one is dragged. Faded rather
+    /// than hidden, so the order they are in - what the drop is aimed between -
+    /// can still be read.
+    /// </summary>
+    private const double DimmedWhileDragging = 0.45;
+
+    /// <summary>
+    /// After every layout pass of the drag: the rows have been rebuilt in
+    /// their new order, so the frame and the dimming are put on them again.
+    /// </summary>
+    private void RowsHost_LayoutUpdatedWhileDragging(object? sender, EventArgs e) => ShowDragFrame();
+
+    /// <summary>
+    /// Frames the dragged section, heading and rows together, and fades every
+    /// other row. Both are set again each time rather than kept up to date: a
+    /// move clears and refills the panel's list, which throws away the old
+    /// containers and with them any opacity set on them.
+    ///
+    /// Only sets what differs. This runs from LayoutUpdated, and redrawing
+    /// the frame causes another layout pass - drawing it unchanged would come
+    /// straight back here, for ever.
+    /// </summary>
+    private void ShowDragFrame()
+    {
+        if (!_draggingSection || _pressedSection is not { } moving)
+            return;
+
+        // The hardware names above the first heading belong to no section, so
+        // they fade with the others.
+        SectionRow? owner = null;
+        foreach (var item in _visibleItems)
+        {
+            if (item is SectionRow section)
+                owner = section;
+
+            if (RowsHost.ItemContainerGenerator.ContainerFromItem(item) is not UIElement box)
+                continue;
+
+            double wanted = owner == moving ? 1.0 : DimmedWhileDragging;
+            if (box.Opacity != wanted)
+                box.Opacity = wanted;
+        }
+
+        if (_dragFrame is null)
+        {
+            // No adorner layer means nowhere to draw it; the lifted heading
+            // and the dimming still show which section is moving.
+            if (System.Windows.Documents.AdornerLayer.GetAdornerLayer(RowsHost) is not { } layer)
+                return;
+
+            _dragFrame = new DragFrame(RowsHost);
+            layer.Add(_dragFrame);
+        }
+
+        var bounds = VisibleSectionBounds().Find(s => s.Section == moving);
+        if (bounds.Section is null)
+        {
+            _dragFrame.Show(null);
+            return;
+        }
+
+        // Stacked, the full width plus the heading hover strip's overhang
+        // (-5 left, -4 right) so the frame lines up with it; side by side,
+        // the column's full height. A little room around the rows either way.
+        _dragFrame.Show(Horizontal
+            ? new Rect(bounds.Start - 4, -3, bounds.End - bounds.Start + 8, RowsHost.ActualHeight + 6)
+            : new Rect(-5, bounds.Start - 1, RowsHost.ActualWidth + 9, bounds.End - bounds.Start + 3));
     }
 
     /// <summary>
@@ -4956,47 +5094,33 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>A rebuild is under way; the button does nothing until it is over.</summary>
-    private bool _rebuilding;
-
     /// <summary>
-    /// Compiles the source first, and only when that works hands over to
-    /// Build.ps1, which closes DeskMon properly, publishes over app\ and starts
-    /// it again.
+    /// Hands straight over to Build.ps1, which checks that the source compiles,
+    /// then closes DeskMon properly, publishes over app\ and starts it again.
     ///
-    /// The compile comes first because Build.ps1 closes DeskMon before it
-    /// builds: a typo in the source would otherwise leave no widget running at
-    /// all, and the error in a console window that had already closed. Checked
-    /// here, a failed build costs nothing - DeskMon carries on and says why.
+    /// The compile check used to run here first, hidden, with the window only
+    /// opening after it - up to 15 s of nothing on screen when the compiler
+    /// had gone idle. Build.ps1 now does it in view, still before it closes
+    /// DeskMon, so a typo in the source still leaves the widget running.
     ///
     /// No UAC prompt: DeskMon runs elevated, so the script it starts does too,
     /// and its own re-launch as administrator is skipped.
     /// </summary>
-    private async void ToolRebuild_Click(object sender, RoutedEventArgs e)
+    private void ToolRebuild_Click(object sender, RoutedEventArgs e)
     {
-        if (_rebuilding || BuildScript() is not { } script)
+        if (BuildScript() is not { } script)
             return;
-
-        string root = System.IO.Path.GetDirectoryName(script)!;
-        string project = System.IO.Path.Combine(root, "src", "DeskMon", "DeskMon.csproj");
-
-        _rebuilding = true;
-        ToolRebuild.IsEnabled = false;
-        ToolRebuildText.Text = "BUILDING…";
 
         try
         {
-            var (ok, output) = await Task.Run(() => CompileCheck(project));
-            if (!ok)
+            // A window of its own, so the build can be watched - it closes
+            // when Build.ps1 is done and DeskMon is back, and stays open on a
+            // failure so the errors can be read.
+            var start = new ProcessStartInfo("powershell.exe")
             {
-                App.Log("rebuild", output);
-                _tray?.Notify("DeskMon build failed", FirstError(output) + "\nThe full output is in error.log.", warning: true);
-                return;
-            }
-
-            // A window of its own, so the publish can be watched - it closes
-            // when Build.ps1 is done and DeskMon is back.
-            var start = new ProcessStartInfo("powershell.exe") { UseShellExecute = true, WorkingDirectory = root };
+                UseShellExecute = true,
+                WorkingDirectory = System.IO.Path.GetDirectoryName(script)!,
+            };
             start.Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\"";
             Process.Start(start);
         }
@@ -5005,82 +5129,6 @@ public partial class MainWindow : Window
             App.Log("rebuild", ex);
             _tray?.Notify("DeskMon build failed", ex.Message, warning: true);
         }
-        finally
-        {
-            // Back to normal for the moment until Build.ps1 closes DeskMon -
-            // or for good, if the build failed.
-            _rebuilding = false;
-            ToolRebuild.IsEnabled = true;
-            ToolRebuildText.Text = "BUILD";
-        }
-    }
-
-    /// <summary>
-    /// A plain dotnet build of the project, for whether it compiles at all.
-    /// Debug, into its own bin\ folder, so app\DeskMon.exe - running this very
-    /// moment - is never touched. Given five minutes; a first build after a
-    /// clean restore can take one.
-    /// </summary>
-    private static (bool Ok, string Output) CompileCheck(string project)
-    {
-        // Where the installer puts it, when there: a process started before
-        // .NET was installed - DeskMon at logon - may not have it on PATH yet.
-        // Build.ps1 makes the same allowance.
-        string installed = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "dotnet.exe");
-
-        var start = new ProcessStartInfo(System.IO.File.Exists(installed) ? installed : "dotnet")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        // -nodeReuse:false: MSBuild otherwise leaves its worker processes
-        // running after the build, and Build.ps1's publish straight after
-        // could find files under obj\ still held by them - "being used by
-        // another process", now and then.
-        foreach (string arg in new[] { "build", project, "-nologo", "-v", "q", "-nodeReuse:false" })
-            start.ArgumentList.Add(arg);
-
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("dotnet could not be started.");
-
-        // Both streams read at once, or a full stderr pipe could stall the build.
-        // Both in the background, too: read to the end here first, the wait
-        // below only began once dotnet had exited, so a hung build held the
-        // BUILD button on "BUILDING…" for good and the limit never fired.
-        var error = process.StandardError.ReadToEndAsync();
-        var output = process.StandardOutput.ReadToEndAsync();
-
-        if (!process.WaitForExit(5 * 60 * 1000))
-        {
-            try { process.Kill(entireProcessTree: true); } catch { }
-            return (false, "dotnet build took more than five minutes and was stopped.");
-        }
-
-        return (process.ExitCode == 0, output.Result + error.Result);
-    }
-
-    /// <summary>The first compiler error in the output, short enough for a notification.</summary>
-    private static string FirstError(string output)
-    {
-        string line = output.Split('\n')
-                            .Select(l => l.Trim())
-                            .FirstOrDefault(l => l.Contains(": error ", StringComparison.Ordinal))
-                      ?? "The build did not succeed.";
-
-        // "E:\...\NotesWindow.xaml.cs(12,5): error CS1002: ; expected [..csproj]" -
-        // the file name and the message, without the folders or the project.
-        int bracket = line.LastIndexOf(" [", StringComparison.Ordinal);
-        if (bracket > 0)
-            line = line[..bracket];
-
-        // Cut at ": error", not at the first colon - that is the drive letter's.
-        int at = line.IndexOf(": error ", StringComparison.Ordinal);
-        if (at > 0)
-            line = System.IO.Path.GetFileName(line[..at]) + line[at..];
-
-        return line.Length <= 200 ? line : line[..199] + "…";
     }
 
     private void MenuExit_Click(object sender, RoutedEventArgs e)

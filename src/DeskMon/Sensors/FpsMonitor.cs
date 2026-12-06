@@ -97,6 +97,14 @@ public sealed class FpsMonitor : IDisposable
         public DateTime LastFrameAt;
 
         /// <summary>
+        /// When this chain presented its first frame - to tell a chain the game
+        /// replaced (a mode switch) from an overlay drawing beside it: the
+        /// replaced one ended before the game's current chain began. See
+        /// <see cref="SessionTotals"/>.
+        /// </summary>
+        public DateTime FirstFrameAt;
+
+        /// <summary>
         /// Display latency, in its own ring because it does not arrive with
         /// every frame: a frame the compositor dropped was never on screen, so
         /// PresentMon leaves the column blank for it. Kept parallel to the
@@ -434,7 +442,8 @@ public sealed class FpsMonitor : IDisposable
     /// Taken from the chain that presented the most frames, on the same
     /// reasoning as <see cref="Current"/>: overlays and launchers present too,
     /// and counting their frames alongside the game's would average two
-    /// unrelated things together.
+    /// unrelated things together. Plus the chains that chain replaced - see
+    /// <see cref="EndedBefore"/>.
     ///
     /// Read it before <see cref="Stop"/>, which forgets the chains. A copy,
     /// so the caller can add runs together while this one keeps counting.
@@ -445,17 +454,54 @@ public sealed class FpsMonitor : IDisposable
         {
             lock (_lock)
             {
-                SwapChain? main = null;
-                foreach (var chain in _chains.Values)
-                    // Seen, not Frames: a game still on its loading screen holds
-                    // its frames back, and an overlay would win on Frames alone.
-                    if (main is null || chain.Totals.Seen > main.Totals.Seen)
-                        main = chain;
+                // The chains the game drew on before its current one count
+                // too. Taking the main chain alone lost every frame from before
+                // a resolution change or Alt+Enter - the game draws on a new
+                // chain after one, and the old chain's average, lows and
+                // stutters went missing from the session.
+                var totals = _retired.Copy();
+                if (MainChain() is not { } main)
+                    return totals;
 
-                return main is null ? new FrameStats() : main.Totals.Copy();
+                foreach (var chain in _chains.Values)
+                    if (!ReferenceEquals(chain, main) && EndedBefore(chain, main))
+                        totals.Add(chain.Totals);
+
+                totals.Add(main.Totals);
+                return totals;
             }
         }
     }
+
+    /// <summary>
+    /// Frames of this run's chains that were evicted (see EvictQuietest) after
+    /// the game moved off them - kept here so they still count in the session.
+    /// Cleared with the chains. Under <see cref="_lock"/>.
+    /// </summary>
+    private FrameStats _retired = new();
+
+    /// <summary>
+    /// The chain with the most frames seen - the game's - or null. Seen, not
+    /// Frames: a game still on its loading screen holds its frames back, and
+    /// an overlay would win on Frames alone. Call under <see cref="_lock"/>.
+    /// </summary>
+    private SwapChain? MainChain()
+    {
+        SwapChain? main = null;
+        foreach (var chain in _chains.Values)
+            if (main is null || chain.Totals.Seen > main.Totals.Seen)
+                main = chain;
+        return main;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="earlier"/> stopped presenting before
+    /// <paramref name="main"/> started, give or take <see cref="LiveWithin"/>
+    /// for the hand-over itself: a chain the game replaced, not an overlay,
+    /// which presents alongside it and has to stay out of the game's figures.
+    /// </summary>
+    private static bool EndedBefore(SwapChain earlier, SwapChain main)
+        => earlier.LastFrameAt <= main.FirstFrameAt + LiveWithin;
 
     // Below SessionTotals rather than between its doc comment and it, where
     // it had been put: that left SessionTotals undocumented and this with two.
@@ -469,13 +515,7 @@ public sealed class FpsMonitor : IDisposable
         get
         {
             lock (_lock)
-            {
-                SwapChain? main = null;
-                foreach (var chain in _chains.Values)
-                    if (main is null || chain.Totals.Seen > main.Totals.Seen)
-                        main = chain;
-                return main?.Totals.Settled ?? false;
-            }
+                return MainChain()?.Totals.Settled ?? false;
         }
     }
 
@@ -576,6 +616,7 @@ public sealed class FpsMonitor : IDisposable
         {
             generation = ++_generation;
             _chains.Clear();
+            _retired = new FrameStats();   // a run's, like the chains
             _lastFrameAt = DateTime.UtcNow;
         }
 
@@ -924,6 +965,8 @@ public sealed class FpsMonitor : IDisposable
             // has already taken SessionTotals, and Current must stop reporting
             // this run straight away.
             _chains.Clear();
+            _retired = new FrameStats();   // taken with SessionTotals too - see HarvestFrames
+
         }
 
         TargetPid = null;
@@ -1096,7 +1139,7 @@ public sealed class FpsMonitor : IDisposable
                 if (_chains.Count >= MaxChains)
                     EvictQuietest();
 
-                chain = new SwapChain(_loadingLockFps, _menuAboveFps);
+                chain = new SwapChain(_loadingLockFps, _menuAboveFps) { FirstFrameAt = DateTime.UtcNow };
                 _chains[swapChain] = chain;
             }
 
@@ -1172,8 +1215,18 @@ public sealed class FpsMonitor : IDisposable
             }
         }
 
-        if (quietest is not null)
-            _chains.Remove(quietest);
+        if (quietest is null)
+            return;
+
+        // A chain the game drew on before its current one - or the game's own
+        // chain, should it be the quietest - keeps its frames for the session:
+        // dropped outright, a game that switched modes often enough lost them.
+        // An overlay's are dropped, as SessionTotals would leave them out too.
+        var evicted = _chains[quietest];
+        if (MainChain() is { } main && (ReferenceEquals(evicted, main) || EndedBefore(evicted, main)))
+            _retired.Add(evicted.Totals);
+
+        _chains.Remove(quietest);
     }
 
     private static bool TryGetField(string line, int index, out ReadOnlySpan<char> field)

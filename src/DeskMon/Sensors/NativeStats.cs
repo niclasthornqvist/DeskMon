@@ -9,7 +9,7 @@ namespace DeskMon.Sensors;
 /// up extra threads, which is exactly the overhead this widget must not have
 /// while a game is running. These two calls are a few microseconds each.
 /// </summary>
-internal sealed class NativeStats
+internal sealed class NativeStats : IDisposable
 {
     private const double BytesPerGb = 1024d * 1024d * 1024d;
 
@@ -64,7 +64,12 @@ internal sealed class NativeStats
         // way), but commit counts memory programs have reserved and never
         // touched: a game reserving gigabytes read as a full page file - 100 %
         // through whole Factorio sessions on a 6.5 GB one that held 0 MB.
-        if (ReadPageFiles() is not (double total, double used))
+        // Under the buffer's lock: Dispose frees it, and a read on the worker
+        // must never hand the kernel memory that has just been given back.
+        (double Total, double Used)? pages;
+        lock (_bufferGate)
+            pages = _pageFileBuffer == IntPtr.Zero ? null : ReadPageFiles();
+        if (pages is not (double total, double used))
             return;
 
         snapshot.SwapTotalGb = total / BytesPerGb;
@@ -79,6 +84,25 @@ internal sealed class NativeStats
     // page files ever outgrows it - one entry per drive, so it rarely will.
     private IntPtr _pageFileBuffer = Marshal.AllocHGlobal(1024);
     private int _pageFileBufferSize = 1024;
+
+    /// <summary>Held while the buffer is read or freed - see ReadMemory and Dispose.</summary>
+    private readonly object _bufferGate = new();
+
+    /// <summary>
+    /// Gives the buffer back. It was never freed, and a new SensorHub - so a
+    /// new one of these - is made on every graphics driver change, leaking
+    /// one buffer each time. Waits for a read still using it.
+    /// </summary>
+    public void Dispose()
+    {
+        lock (_bufferGate)
+        {
+            if (_pageFileBuffer == IntPtr.Zero)
+                return;
+            Marshal.FreeHGlobal(_pageFileBuffer);
+            _pageFileBuffer = IntPtr.Zero;
+        }
+    }
 
     /// <summary>
     /// Size and use of all page files together, in bytes; (0, 0) with none.

@@ -457,6 +457,21 @@ public sealed class SessionHistory
         }
     }
 
+    /// <summary>
+    /// Whether the log's last line - blanks passed over - is <paramref name="line"/>:
+    /// a recovered session already written by a try that then couldn't delete
+    /// its saved copy. Two sessions never share a line, as it holds the start
+    /// to the minute and every reading. No log, no match.
+    /// </summary>
+    private static bool LastLineIs(string path, string line)
+    {
+        if (!File.Exists(path))
+            return false;
+
+        string? last = AllLines(path).LastOrDefault(l => !string.IsNullOrWhiteSpace(l));
+        return last is not null && last.Trim() == line.Trim();
+    }
+
     /// <summary>Whether the file's last byte is a line break - or the file is empty, which needs none.</summary>
     private static bool EndsWithLineBreak(string path)
     {
@@ -583,27 +598,30 @@ public sealed class SessionHistory
             string saved = ReadOpenSession();
             var open = JsonSerializer.Deserialize<OpenSession>(saved);
 
-            // Taken away before the line is written, not after: deleting it
-            // afterwards could fail with the line already in the log, and the
-            // next start would write the same session a second time. Should
-            // this delete fail, nothing is written, and the next start tries
-            // again from the top.
+            // Written first, and the saved copy taken away after. The other
+            // way round - deleted first, to never write it twice - lost the
+            // session for good when DeskMon was stopped between the two, at a
+            // start that was itself often right after a crash or power cut.
+            // Twice is ruled out instead by the log's last line: a try that
+            // wrote the line but couldn't delete the file finds it there.
+            if (open is { Game.Length: > 0, Line.Length: > 0 } && !LastLineIs(PathFor(open.Game), open.Line)
+                && Append(open.Game, open.Line) is { } error)
+            {
+                // Still there, so it is tried again rather than lost.
+                App.Log("recovering a session", error);
+                _earlierSessionLeft = true;
+                return null;
+            }
+
             try
             {
                 File.Delete(OpenSessionPath);
             }
             catch (Exception ex)
             {
+                // The line is in the log; the next try finds it there and
+                // only deletes - see LastLineIs.
                 App.Log("recovering a session", ex);
-                _earlierSessionLeft = true;
-                return null;
-            }
-
-            if (open is { Game.Length: > 0, Line.Length: > 0 } && Append(open.Game, open.Line) is { } error)
-            {
-                // Put back, so it is tried again rather than lost.
-                App.Log("recovering a session", error);
-                try { AtomicFile.WriteAllText(OpenSessionPath, saved); } catch { }
                 _earlierSessionLeft = true;
                 return null;
             }

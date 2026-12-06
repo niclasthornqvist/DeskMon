@@ -80,6 +80,26 @@ public class DeskMonWindow {
 }
 '@
 
+# Compiles the source before anything is closed, so a typo in it fails here
+# with DeskMon still running and nothing to put back. The widget's BUILD
+# button used to do this check itself, silently, before opening this window -
+# up to 15 s of nothing on screen when the compiler had gone idle. Here it is
+# watched from the first second, and a build started by hand is checked too.
+# Debug into its own bin\, so the running app\DeskMon.exe is never touched.
+# -nodeReuse:false: MSBuild otherwise leaves worker processes behind that can
+# still hold files under obj\ when the publish below starts - "being used by
+# another process". Not captured: with ErrorActionPreference Stop, Windows
+# PowerShell would turn dotnet's stderr lines into a terminating error.
+Write-Host "Checking that the source compiles..." -ForegroundColor Cyan
+dotnet build $project --nologo -v q -nodeReuse:false
+if ($LASTEXITCODE -ne 0) {
+    Write-Host ""
+    Write-Host "Build FAILED: the source does not compile - see the errors above. DeskMon was left running." -ForegroundColor Red
+    Write-Host ""
+    Read-Host "Press Enter to close" | Out-Null
+    exit 1
+}
+
 $wasRunning = [bool](Get-Process DeskMon -ErrorAction SilentlyContinue)
 
 # Starts DeskMon again the way it was running - through its logon task when

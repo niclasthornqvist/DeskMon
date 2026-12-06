@@ -31,6 +31,14 @@ public static class Changelog
 
     public static readonly Release[] Releases =
     {
+        new("1.81.0", "2026-12-06",
+            "Widget: dragging a section by its heading frames the whole section in the accent colour and fades the others - it is plain which one is moving and where it will land",
+            "Build: the BUILD button opens the build window at once - the compile check runs in it, still before DeskMon closes, instead of up to 15 s of nothing on screen first",
+            "Fixes: a session keeps the frames from before a resolution change or Alt+Enter - the game draws on a new surface after one, and only the newest was counted",
+            "Fixes: no more stall on returning to a game whose anti-cheat hides its start time - its name was read from the game's file again every time",
+            "Fixes: a sensor read that fails costs that one reading instead of counting as a crash",
+            "Fixes: a session recovered after a crash is no longer lost if DeskMon is stopped again while writing it",
+            "Fixes: a little memory no longer leaks each time the sensors reopen after a graphics driver update"),
         new("1.80.0", "2026-12-04",
             "Fixes: temperatures come back after a graphics driver update - opening the sensors again closed the old copy last, which shut the new one's CPU and NVIDIA readings down too, leaving both n/a until a restart",
             "The big in-game FPS figure shows one decimal, like 60.0",
