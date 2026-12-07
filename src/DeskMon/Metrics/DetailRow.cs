@@ -48,6 +48,8 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
                 return;
 
             _label = value;
+            if (_quiet)
+                return;   // shown when unfolded - see SetQuiet
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Label)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Tooltip)));
         }
@@ -76,10 +78,19 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
 
     public double ValueWidth => _settings.ValueWidth;
     /// <summary>
-    /// One point under a metric row: smaller keeps the list from competing
-    /// with the row above, but at 1.5 the names and values were hard to read.
+    /// Half a point under a metric row, as the peaks are: smaller keeps the
+    /// list from competing with the row above, but a full point under, in
+    /// grey, Core, CCD1 and Package were still hard to make out over a game.
+    /// The guide line and the brighter values do the setting apart now.
     /// </summary>
-    public double FontSize => System.Math.Max(8, _settings.FontSize - 1);
+    public double FontSize => System.Math.Max(8, _settings.FontSize - 0.5);
+
+    /// <summary>
+    /// The thin accent line down the left of an unfolded list, tying its
+    /// lines to the row they belong to - without it, a few grey lines under
+    /// CPU read as loose text rather than CPU's own sensors.
+    /// </summary>
+    public Brush GuideBrush => _theme.AccentAt(0x59);
 
     /// <summary>Re-reads everything, for a settings change.</summary>
     public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
@@ -87,10 +98,12 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
     public Brush LabelBrush => _theme.Label;
 
     /// <summary>
-    /// The label colour - still quieter than a measured value, which keeps its
-    /// warning colours, but the header colour made the readings hard to see.
+    /// The text colour, a step brighter than the names: with name and value
+    /// in the same grey, the eye had nothing to find the reading by. Still
+    /// plain text, not the metric rows' level colours, so the row above
+    /// keeps the warnings.
     /// </summary>
-    public Brush ValueBrush => _theme.Label;
+    public Brush ValueBrush => _theme.NotesText;
 
     public string Value
     {
@@ -101,9 +114,28 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
                 return;
 
             _value = value;
+            if (_quiet)
+                return;   // shown when unfolded - see SetQuiet
             // Every tick for an unfolded list: shared args - see ChangeArgs.
             PropertyChanged?.Invoke(this, ChangeArgs.For(nameof(Value)));
         }
+    }
+
+    private bool _quiet;
+
+    /// <summary>
+    /// Quiet while the row's section is folded - same reasoning as
+    /// MetricRow.SetQuiet: hidden but still measured, so each announced
+    /// change cost a measure for nothing. Everything is shown again at once.
+    /// </summary>
+    public void SetQuiet(bool quiet)
+    {
+        if (_quiet == quiet)
+            return;
+
+        _quiet = quiet;
+        if (!quiet)
+            Refresh();
     }
 
     /// <summary>

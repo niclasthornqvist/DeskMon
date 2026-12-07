@@ -80,6 +80,11 @@ public static class MetricRegistry
                        Tooltip: "The processor's temperature - the sensor it uses itself to decide how fast to run.\n" +
                                 "Too hot, it slows itself down to cool off, and the frame rate drops with it.",
                        AlertName: "CPU temperature",
+                       // Tctl jumps 50 -> 75 °C on an app opening and back a
+                       // second later; raw, the number flickered on every
+                       // click. 4 s evens that out and still follows a real
+                       // climb within a few ticks.
+                       SmoothOver: System.TimeSpan.FromSeconds(4),
                        // The slowing down itself, which the temperature can't
                        // show: 85 °C is fine on one chip and throttling on
                        // another. See ThrottleWatch for how it is noticed.

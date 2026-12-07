@@ -89,16 +89,82 @@
                         <!-- Headings, items, notes and the gaming ticks share one
                              template: each part shows only on its own kind of
                              row - see InfoRow. -->
-                        <StackPanel Margin="{Binding RowMargin}">
-                        <!-- A group's heading - "BOARD & BIOS" with a thin line
-                             running on from it, like the widget's sections - so
-                             the window reads as a few groups, not one long list. -->
-                        <Grid Visibility="{Binding HeadingVisibility}">
+                        <!-- Each row's slice of its group's card: the heading
+                             draws the rounded top, the last row the bottom, the
+                             rows between only the sides - see InfoRow's card
+                             properties for why the card is cut up this way. -->
+                        <Border Margin="{Binding RowMargin}"
+                                Background="{Binding CardBackground}"
+                                BorderBrush="{Binding CardBorderBrush}"
+                                BorderThickness="{Binding CardBorder}"
+                                CornerRadius="{Binding CardCorners}"
+                                Padding="{Binding CardPadding}">
+                        <StackPanel>
+                        <!-- The summary card: the PC's name, what it is made
+                             of, Windows, and one verdict for the whole window
+                             with its counts - so whether anything is wrong is
+                             known before reading a single row. -->
+                        <Grid Visibility="{Binding SummaryVisibility}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding Name}"
+                            <Border Width="38" Height="38" CornerRadius="9" VerticalAlignment="Top"
+                                    Margin="0,2,12,0" Background="{Binding SummaryBadge}">
+                                <Path Data="{Binding SummaryIconShape}" Stroke="{Binding SummaryIcon}"
+                                      Width="22" Height="22" Stretch="Uniform" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                           FontSize="{Binding SummaryTitleSize}"
+                                           Foreground="{Binding SummaryText}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding SummarySpec}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                           Foreground="{Binding SummaryText}" />
+                                <TextBlock Text="{Binding SummaryOs}" TextWrapping="Wrap" Margin="0,1,0,0"
+                                           FontSize="{Binding DetailFontSize}" Foreground="{Binding DetailBrush}" />
+                            </StackPanel>
+                            <!-- The verdict as a pill in its level's colour, the
+                                 counts under it. Its card lists the notes the
+                                 verdict was counted from. -->
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="10,0,0,0"
+                                        Background="Transparent" ToolTip="{Binding ToolTip}">
+                                <Border CornerRadius="11" Padding="8,3,10,3" HorizontalAlignment="Right"
+                                        Background="{Binding StatusTint}" BorderBrush="{Binding StatusBrush}" BorderThickness="1">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{Binding StatusMark}" Stroke="{Binding StatusBrush}"
+                                              Width="12" Height="12" StrokeThickness="1.7" Margin="0,0,5,0"
+                                              VerticalAlignment="Center"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                        <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold"
+                                                   Foreground="{Binding StatusBrush}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{Binding Detail}" HorizontalAlignment="Right" Margin="0,5,2,0"
+                                           FontSize="{Binding DetailFontSize}" Foreground="{Binding DetailBrush}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- A group's heading - "BOARD & BIOS" with a thin line
+                             running on from it, like the widget's sections - so
+                             the window reads as a few groups, not one long list.
+                             Its icon in a small tile first, so a group can be
+                             found by shape while scrolling. -->
+                        <Grid Visibility="{Binding HeadingVisibility}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="18" Height="18" CornerRadius="5" Margin="0,0,8,0"
+                                    VerticalAlignment="Center" Background="{Binding HeadingIconTile}">
+                                <Path Data="{Binding HeadingIcon}" Stroke="{Binding HeadingIconBrush}"
+                                      Width="11" Height="11" Stretch="Uniform" StrokeThickness="1.3"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="{Binding Name}"
                                        FontWeight="SemiBold"
                                        FontSize="{Binding HeadingFontSize}"
                                        Foreground="{Binding LabelBrush}"
@@ -108,7 +174,7 @@
                                  sessions window's chart and table, so the groups
                                  stand apart more than the grey rules under each
                                  row. -->
-                            <Border Grid.Column="1" Height="1" Margin="8,0,0,0"
+                            <Border Grid.Column="2" Height="1" Margin="8,0,0,0"
                                     VerticalAlignment="Center">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
@@ -176,6 +242,29 @@
                                                FontSize="{Binding DetailFontSize}"
                                                Margin="0,1,0,0"
                                                Foreground="{Binding DetailBrush}" />
+                                    <!-- How full a drive or the RAM is: a thin bar
+                                         and its words, so the window says how
+                                         much room there is, not only what the
+                                         part is called. -->
+                                    <Grid Visibility="{Binding UsageVisibility}" Margin="0,4,0,1">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                                Background="{Binding UsageTrack}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="{Binding UsageFill}" />
+                                                    <ColumnDefinition Width="{Binding UsageRest}" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border CornerRadius="2" Background="{Binding UsageBrush}" />
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock Grid.Column="1" Text="{Binding UsageText}" Margin="8,0,0,0"
+                                                   FontSize="{Binding DetailFontSize}" Foreground="{Binding DetailBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
                                 </StackPanel>
 
                                 <!-- Flush right, so every status ends on one edge
@@ -241,9 +330,9 @@
                             </Grid>
                         </Border>
 
-                        <!-- The gaming checks: ticks two to a line, the gamepad
-                             where an item's label would be. Each tick's tooltip
-                             has its full sentence. -->
+                        <!-- The gaming checks: a header, then tiles two to a
+                             line, the gamepad where an item's label would be.
+                             Each tile's tooltip has its full sentence. -->
                         <Grid Visibility="{Binding TogglesVisibility}" Margin="0,3,0,2">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -254,32 +343,93 @@
                                       MaxHeight="{Binding LogoHeight}" Stretch="Uniform"
                                       HorizontalAlignment="Left" VerticalAlignment="Center" />
                             </Grid>
-                            <ItemsControl Grid.Column="1" ItemsSource="{Binding Toggles}" Focusable="False"
-                                          Margin="{Binding TogglesMargin}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <UniformGrid Columns="2" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" Margin="0,2,10,2"
-                                                    Background="Transparent" ToolTip="{Binding Tip}">
-                                            <Grid Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center">
-                                                <Ellipse Fill="{Binding MarkTint}" />
-                                                <Path Data="{Binding Mark}" Stroke="{Binding MarkBrush}"
-                                                      Width="12" Height="12" StrokeThickness="1.5"
-                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                            </Grid>
-                                            <TextBlock Text="{Binding Text}" Foreground="{Binding TextBrush}"
-                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Margin="{Binding TogglesMargin}">
+                                <!-- The header: how many are set for gaming, a
+                                     bar with one segment per check in its colour
+                                     - the group's state at a glance, before any
+                                     tile is read - and the anti-cheat badge. -->
+                                <Grid Margin="0,1,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Detail}" Foreground="{Binding NameBrush}"
+                                               VerticalAlignment="Center" />
+                                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Toggles}" Focusable="False"
+                                                  Margin="10,0,10,0" VerticalAlignment="Center">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Rows="1" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Height="5" CornerRadius="2.5" Margin="1.5,0"
+                                                        Background="{Binding SegmentBrush}" ToolTip="{Binding Tip}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Border Grid.Column="2" CornerRadius="10" Padding="7,2,9,2"
+                                            Visibility="{Binding StatusVisibility}"
+                                            Background="{Binding StatusTint}" BorderBrush="{Binding StatusBrush}" BorderThickness="1"
+                                            ToolTip="{Binding ToolTip}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <!-- A shield: what anti-cheat guards. -->
+                                            <Path Data="M6,1 L10.5,2.8 V6 C10.5,8.6 8.6,10.4 6,11.2 C3.4,10.4 1.5,8.6 1.5,6 V2.8 Z"
+                                                  Stroke="{Binding StatusBrush}" Width="11" Height="11" Stretch="Uniform"
+                                                  StrokeThickness="1.3" StrokeLineJoin="Round" Margin="0,0,5,0"
+                                                  VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusBrush}"
+                                                       FontSize="{Binding DetailFontSize}" FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" />
                                         </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                                    </Border>
+                                </Grid>
+
+                                <!-- The checks as tiles: mark and name, and under
+                                     them what the setting does for a game, so
+                                     each says why it matters without a hover. -->
+                                <ItemsControl ItemsSource="{Binding Toggles}" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="2" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Margin="0,0,6,6" Padding="7,5,8,5" CornerRadius="6"
+                                                    Background="{Binding TileBackground}"
+                                                    BorderBrush="{Binding TileBorder}" BorderThickness="1"
+                                                    ToolTip="{Binding Tip}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid Width="16" Height="16" Margin="0,0,7,0" VerticalAlignment="Center">
+                                                        <Ellipse Fill="{Binding MarkTint}" />
+                                                        <Path Data="{Binding Mark}" Stroke="{Binding MarkBrush}"
+                                                              Width="12" Height="12" StrokeThickness="1.5"
+                                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Text}" Foreground="{Binding TextBrush}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Effect}" Visibility="{Binding EffectVisibility}"
+                                                                   Foreground="{Binding EffectBrush}" FontSize="{Binding EffectFontSize}"
+                                                                   TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                         </Grid>
                         </StackPanel>
+                        </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>

@@ -353,12 +353,17 @@ public partial class MainWindow : Window
         // The menu's ticks are set as it opens - see WidgetMenu_Opened.
         Panel.ToolTip = _baseTooltip;
 
-        // Says so when DeveloperRebuild is on, so a widget with the BUILD
-        // button - which runs the source tree as administrator - is never
-        // mistaken for a normal install.
-        VersionText.Text = "v" + Changelog.Current + (_settings.DeveloperRebuild ? " (Developer mode)" : "");
-        VersionChip.ToolTip = $"DeskMon {Changelog.Current}\nClick to see what changed.";
+        // The number alone on the chip: "(Developer mode)" after it made the
+        // chip three times as wide and the toolbar crowded. Developer mode is
+        // said in the chip's card instead, and on the BUILD button below -
+        // the one thing that mode adds - so a widget that runs the source
+        // tree as administrator is still never mistaken for a normal install.
+        VersionText.Text = "v" + Changelog.Current;
+        VersionChip.ToolTip = _settings.DeveloperRebuild
+            ? $"DeskMon {Changelog.Current} - Developer mode\nClick to see what changed."
+            : $"DeskMon {Changelog.Current}\nClick to see what changed.";
         ApplyVersionStyle();
+        ApplyToolbarTheme();   // once here, then only on a settings change
 
         _clockTimer.Tick += (_, _) => UpdateClock();
         UpdateClock();
@@ -368,7 +373,7 @@ public partial class MainWindow : Window
         if (BuildScript() is { } script)
         {
             ToolRebuild.Visibility = Visibility.Visible;
-            ToolRebuild.ToolTip = $"Rebuild DeskMon from the source and restart it\n{script}";
+            ToolRebuild.ToolTip = $"Developer mode\nRebuild DeskMon from the source and restart it\n{script}";
         }
 
         BuildRows();
@@ -810,13 +815,20 @@ public partial class MainWindow : Window
     /// the 2-3 s stalls the log shows there.
     /// </summary>
     /// <param name="refit">Re-fit the window even if the list is unchanged: its size is what is being put right.</param>
-    private void RefreshVisibleItems(bool refit = false)
+    /// <param name="keepSize">
+    /// Lays the rows out again without re-fitting the window - for a section
+    /// dragged to a new place, which changes the order but never the size.
+    /// The re-fit costs up to a fifth of a second; once per swap, it made the
+    /// columns stall mid-drag.
+    /// </param>
+    private void RefreshVisibleItems(bool refit = false, bool keepSize = false)
     {
         // Remembered so ApplySettings can tell whether the list needs redoing.
         _visibilityApplied = VisibilitySettings();
 
         var wanted = new List<object>(_allItems.Count);
         var spares = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var folded = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
         bool isFirstSection = true;
         foreach (var entry in _allItems)
@@ -835,13 +847,25 @@ public partial class MainWindow : Window
                 // columns instead; a heading's own line would sit across the
                 // top of its column, under nothing.
                 section.SetSeparator(!isFirstSection && !Horizontal);
+                // Here, as the rows actually leave or return, rather than on
+                // the click: a fold reaches this after its rows have faded.
+                section.SetFoldedMark(section.IsCollapsed);
                 isFirstSection = false;
                 wanted.Add(section);   // headings always stay, so a folded
                 continue;              // section can be unfolded again
             }
 
+            // Kept in the list, hidden and taking no room, rather than taken
+            // out: the rows share their label and peak widths across the
+            // panel, and removing a section's rows moved every other row -
+            // see SectionsPanel.IsFoldedAway. Side by side, the column still
+            // narrows to its heading, eased there - see AnimateNextWidthChange.
             if (entry.Section is { IsCollapsed: true })
+            {
+                folded.Add(entry.Item);
+                wanted.Add(entry.Item);
                 continue;
+            }
 
             // A detail row hides with its metric's arrow as well as with the
             // section, so folding a section also hides anything unfolded in it.
@@ -862,21 +886,77 @@ public partial class MainWindow : Window
             wanted.Add(entry.Item);
         }
 
+        // Folded rows stop announcing changes, and come back with a full
+        // refresh - before the list changes below, so an unfolded row is
+        // already up to date when it is shown. Every row, every time: a row
+        // leaving a folded section any other way (a layout without that
+        // section, a game ending) must not stay quiet.
+        SetQuiet(folded);
+
         // By reference, as _spareItems is: two rows can be equal in every value.
-        bool same = wanted.Count == _visibleItems.Count && _spareItems.SetEquals(spares);
+        bool same = wanted.Count == _visibleItems.Count && _spareItems.SetEquals(spares)
+                    && _foldedItems.SetEquals(folded);
         for (int i = 0; same && i < wanted.Count; i++)
             same = ReferenceEquals(wanted[i], _visibleItems[i]);
 
         if (!same)
         {
-            _visibleItems.Clear();
+            // Changed in place - only the rows that come or go - rather than
+            // cleared and refilled. A refill remade every row's template,
+            // the headings' too, so a heading's fold arrow was drawn fresh
+            // in its new direction and never got to turn; it also made the
+            // whole panel again for one section's rows.
+            var keep = new HashSet<object>(wanted, ReferenceEqualityComparer.Instance);
+            for (int i = _visibleItems.Count - 1; i >= 0; i--)
+                if (!keep.Contains(_visibleItems[i]))
+                    _visibleItems.RemoveAt(i);
+
+            for (int i = 0; i < wanted.Count; i++)
+            {
+                if (i < _visibleItems.Count && ReferenceEquals(_visibleItems[i], wanted[i]))
+                    continue;
+
+                // Further down already (a section dragged past another) is
+                // moved up; not in the list yet is put in.
+                int at = -1;
+                for (int j = i + 1; j < _visibleItems.Count; j++)
+                    if (ReferenceEquals(_visibleItems[j], wanted[i])) { at = j; break; }
+
+                if (at >= 0)
+                    _visibleItems.Move(at, i);
+                else
+                    _visibleItems.Insert(i, wanted[i]);
+            }
+
             _spareItems.Clear();
             _spareItems.UnionWith(spares);
-            foreach (object item in wanted)
-                _visibleItems.Add(item);
+            _foldedItems.Clear();
+            _foldedItems.UnionWith(folded);
+
+            // A row can turn spare or folded away or back without the list itself changing
+            // - side by side, folding keeps the rows as spares - and the panel
+            // only re-measures by itself for a change to its children.
+            _sectionsPanel?.InvalidateMeasure();
+
+            // The headings are measured afresh too. A folded heading shows its
+            // N/A, and once unfolded the template inside measured smaller
+            // again, but the container round it kept the folded height - WPF
+            // never passed the change up - so the rows came back under a gap
+            // the size of the N/A. A handful of headings, so it costs nothing.
+            foreach (var item in wanted)
+                if (item is SectionRow
+                    && RowsHost.ItemContainerGenerator.ContainerFromItem(item) is UIElement heading)
+                    heading.InvalidateMeasure();
         }
 
-        if (!same || refit)
+        // Laid out at once either way: a drag reads the new places straight
+        // after, to see whether to swap again.
+        if (keepSize && !refit)
+        {
+            if (!same)
+                RowsHost.UpdateLayout();
+        }
+        else if (!same || refit)
             ResizeToContent();
     }
 
@@ -886,6 +966,28 @@ public partial class MainWindow : Window
     /// can be equal in every value they show.
     /// </summary>
     private readonly HashSet<object> _spareItems = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// The rows of folded sections, in the list but hidden and taking no
+    /// room - see <see cref="SectionsPanel.IsFoldedAway"/>. By reference, as above.
+    /// </summary>
+    private readonly HashSet<object> _foldedItems = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// Quiets the rows in <paramref name="quiet"/> and wakes every other one -
+    /// see MetricRow.SetQuiet. Only the rows whose state changes do anything.
+    /// </summary>
+    private void SetQuiet(HashSet<object> quiet)
+    {
+        foreach (var entry in _allItems)
+        {
+            bool hush = quiet.Contains(entry.Item);
+            if (entry.Item is MetricRow metric)
+                metric.SetQuiet(hush);
+            else if (entry.Item is DetailRow detail)
+                detail.SetQuiet(hush);
+        }
+    }
 
     /// <summary>
     /// Makes the window re-fit its content. SizeToContent doesn't always
@@ -941,7 +1043,14 @@ public partial class MainWindow : Window
 
         // Draw everything, including what is folded away and the game-only
         // rows, purely to find out how wide the worst case is.
+        // The folded set too: rows in it are measured as taking no width,
+        // which is the opposite of what this measure is for.
         _visibleItems.Clear();
+        _foldedItems.Clear();
+        // Woken too: a quiet row still shows what it had when it was folded -
+        // nothing at all for a section folded since start - and would be
+        // measured narrower than it will be once opened.
+        SetQuiet(_foldedItems);
         foreach (var entry in _allItems)
             _visibleItems.Add(entry.Item);
 
@@ -961,6 +1070,58 @@ public partial class MainWindow : Window
     /// <summary>The sections side by side rather than stacked - the WidgetLayout setting.</summary>
     private bool Horizontal => string.Equals(_settings.WidgetLayout, "horizontal", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Draws the widget's right edge <paramref name="offset"/> from where it
+    /// is laid out, while the columns slide after a fold - see
+    /// SectionsPanel.EdgeMoved. The frame is clipped to it, with the same
+    /// rounded corners, and the clock moves with it. Drawing only: re-fitting
+    /// the window on every frame costs a fifth of a second a time. 0 puts the
+    /// frame and the clock back.
+    /// </summary>
+    /// <param name="stripWidth">
+    /// The width the strip of sections is arranged at. The frame's own width
+    /// is not used: this is called from inside the layout pass, where the
+    /// frame still has its old width until its children are arranged - and
+    /// the pass that shrinks the window drew the clock a whole slide too far
+    /// left, over the buttons, when worked out from it.
+    /// </param>
+    private void ShowEdge(double offset, double stripWidth)
+    {
+        double chrome = Panel.Padding.Left + Panel.Padding.Right
+                        + Panel.BorderThickness.Left + Panel.BorderThickness.Right;
+        double laidOut = stripWidth + chrome;
+
+        // Never narrower than the toolbar needs. The offset follows the strip
+        // of sections, but with two or three folded the strip is narrower than
+        // the buttons and the clock together, and the window stops there - the
+        // clock moved by the strip's offset slid in over the buttons.
+        var toolbar = (FrameworkElement)ToolbarRight.Parent;
+        double width = Math.Max(toolbar.DesiredSize.Width + chrome, laidOut + offset);
+
+        if (Math.Abs(offset) < 0.5 || width >= laidOut - 0.5)
+        {
+            // Back where it is laid out, or held at the toolbar's width.
+            if (Panel.Clip is not null)
+                Panel.Clip = null;
+            _edgeShift.X = 0;
+            return;
+        }
+
+        // Tall enough for any height the window has in this pass; the corners
+        // at the bottom are the frame's own. The frame's own radius too, the
+        // CornerRadius setting: a fixed 10 changed the right-hand corners'
+        // shape for the length of every slide on any other setting.
+        double corner = Panel.CornerRadius.TopRight;
+        Panel.Clip = new RectangleGeometry(new Rect(0, 0, width, Math.Max(Panel.ActualHeight, Panel.DesiredSize.Height)), corner, corner);
+
+        if (ToolbarRight.RenderTransform != _edgeShift)
+            ToolbarRight.RenderTransform = _edgeShift;
+        _edgeShift.X = width - laidOut;
+    }
+
+    /// <summary>The clock's shift while the right edge slides - see ShowEdge.</summary>
+    private readonly TranslateTransform _edgeShift = new();
+
     /// <summary>The panel the rows are laid out in, once the list has made it - see SectionsPanel_Loaded.</summary>
     private SectionsPanel? _sectionsPanel;
 
@@ -975,9 +1136,45 @@ public partial class MainWindow : Window
     {
         _sectionsPanel = sender as SectionsPanel;
         if (_sectionsPanel is not null)
+        {
             _sectionsPanel.IsSpare = item => item is not null && _spareItems.Contains(item);
+            _sectionsPanel.IsFoldedAway = item => item is not null && _foldedItems.Contains(item);
+            // Re-fitted once the columns have slid home: the strip lets go of
+            // its held width then, and the position check (a wider strip must
+            // stay on screen) only runs in ResizeToContent. The edge is put
+            // back after, with the window already at its new size, so the
+            // clock doesn't jump back for a frame first.
+            // Unhooked first: Loaded comes again whenever the panel is put
+            // back in the tree, and each extra hook would add another full
+            // re-fit to every slide.
+            _sectionsPanel.WidthsSettled -= SectionsPanel_WidthsSettled;
+            _sectionsPanel.WidthsSettled += SectionsPanel_WidthsSettled;
+            _sectionsPanel.EdgeMoved -= ShowEdge;
+            _sectionsPanel.EdgeMoved += ShowEdge;
+        }
         ApplyLayoutMode();
     }
+
+    /// <summary>
+    /// A named handler rather than a lambda, so SectionsPanel_Loaded can unhook it.
+    ///
+    /// Not mid-drag: each swap's slide ending re-fitted the window there and
+    /// then, a fifth of a second the next swap's slide stalled behind. Done
+    /// once instead, when the section is let go - see EndSectionDrag.
+    /// </summary>
+    private void SectionsPanel_WidthsSettled(object? sender, EventArgs e)
+    {
+        if (_draggingSection)
+        {
+            _refitAfterDrag = true;
+            return;
+        }
+        _refitAfterDrag = false;   // this is the re-fit the drag held back, if one was
+        ResizeToContent();
+    }
+
+    /// <summary>A re-fit put off until the section being dragged is let go.</summary>
+    private bool _refitAfterDrag;
 
     /// <summary>
     /// Switches between stacked and side by side, live.

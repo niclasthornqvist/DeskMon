@@ -75,7 +75,15 @@ public sealed class SystemInfo
     /// <paramref name="Level"/> colours that line: red when it is failing or
     /// has lost data - the time to make a backup.
     /// </summary>
-    public sealed record Drive(string Text, string? Health, Condition Level);
+    /// <param name="Space">"C: D:  ·  412 GB free of 1.8 TB" - its volumes' letters and room; null when Windows mounts nothing on it.</param>
+    /// <param name="SpaceUsed">How full those volumes are, 0 to 1, for the bar under the row.</param>
+    public sealed record Drive(string Text, string? Health, Condition Level, string? Space = null, double? SpaceUsed = null);
+
+    /// <summary>"18.2 GB in use", for the bar under the memory row. Read as the window opens: a moment, not a live figure.</summary>
+    public string? MemoryInUse { get; private set; }
+
+    /// <summary>The share of RAM in use, 0 to 1, for that bar.</summary>
+    public double? MemoryUsed { get; private set; }
 
     /// <summary>
     /// How a health check came out, for its colour: green, yellow, red - or
@@ -93,7 +101,8 @@ public sealed class SystemInfo
     /// for the tooltip alone: a name like "Secure Boot" means nothing to many,
     /// but in Copy's text or a warning note it would only be in the way.
     /// </summary>
-    public sealed record Check(string Text, Condition Level, string? Short = null, string? About = null)
+    /// <param name="Effect">What it does for a game in two or three words ("games first", "anti-cheat"), under a gaming tile - so the tiles say why they matter without a hover.</param>
+    public sealed record Check(string Text, Condition Level, string? Short = null, string? About = null, string? Effect = null)
     {
         public string ShortText => Short ?? Text;
     }
@@ -124,6 +133,7 @@ public sealed class SystemInfo
         info.ReadBoardAndBios();
         info.ReadChipset();
         info.ReadMemory();
+        info.ReadMemoryInUse();
         info.ReadCpuDetail();
         info.ReadCpuChecks();
         info.ReadGpuDetail();
@@ -547,6 +557,7 @@ public sealed class SystemInfo
             using var results = searcher.Get();   // see ReadMemory
 
             var counters = ReadReliability();
+            var volumes = ReadVolumes();
             var drives = new List<(int Order, Drive Drive)>();
             foreach (ManagementBaseObject disk in results)
             {
@@ -574,8 +585,19 @@ public sealed class SystemInfo
                         uint status = disk["HealthStatus"] is null ? 5 : ToUint(disk["HealthStatus"]);
                         var (health, level) = DriveHealth(status,
                                                             counters.GetValueOrDefault(deviceId));
+                        // The volumes on it, so the row says which letters
+                        // live there and how full they are - the name and
+                        // size alone don't say which one is C:.
+                        string? space = null;
+                        double? used = null;
+                        if (volumes.GetValueOrDefault(deviceId) is { Total: > 0 } room)
+                        {
+                            space = $"{string.Join(" ", room.Letters.Order().Select(l => $"{l}:"))}  ·  " +
+                                    $"{DriveSize(room.Total - room.Used)} free of {DriveSize(room.Total)}";
+                            used = (double)room.Used / room.Total;
+                        }
                         drives.Add((int.TryParse(deviceId, out int id) ? id : int.MaxValue,
-                                    new Drive(string.Join("  ·  ", parts), health, level)));
+                                    new Drive(string.Join("  ·  ", parts), health, level, space, used)));
                     }
                 }
             }
@@ -589,6 +611,95 @@ public sealed class SystemInfo
             // No storage rows.
         }
     }
+
+    /// <summary>
+    /// Each disk's lettered volumes and their room, by disk number - the id
+    /// MSFT_PhysicalDisk gives as DeviceId. Partitions with no letter (EFI,
+    /// recovery) are left out: small, always nearly full, and nothing anyone
+    /// stores to. Summed per disk, since the row is the physical drive.
+    /// </summary>
+    private static Dictionary<string, (List<char> Letters, ulong Used, ulong Total)> ReadVolumes()
+    {
+        var byDisk = new Dictionary<string, (List<char> Letters, ulong Used, ulong Total)>();
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(
+                @"root\Microsoft\Windows\Storage", "SELECT DiskNumber, DriveLetter FROM MSFT_Partition");
+            using var results = searcher.Get();   // see ReadMemory
+
+            foreach (ManagementBaseObject partition in results)
+            {
+                using (partition)
+                {
+                    // A Char16 in WMI, which comes through as a char - ToUint
+                    // would read "C" as no number at all.
+                    char letter = partition["DriveLetter"] is char c ? char.ToUpperInvariant(c) : '\0';
+                    if (letter is < 'A' or > 'Z')
+                        continue;
+
+                    // Per volume, so one that isn't ready (a locked BitLocker
+                    // drive) leaves the rest of the disk counted.
+                    ulong total, free;
+                    try
+                    {
+                        var volume = new System.IO.DriveInfo($"{letter}:\\");
+                        if (!volume.IsReady)
+                            continue;
+                        total = (ulong)volume.TotalSize;
+                        free = (ulong)volume.TotalFreeSpace;
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    string disk = ToUint(partition["DiskNumber"]).ToString(CultureInfo.InvariantCulture);
+                    var room = byDisk.GetValueOrDefault(disk, (Letters: new List<char>(), Used: 0UL, Total: 0UL));
+                    room.Letters.Add(letter);
+                    byDisk[disk] = (room.Letters, room.Used + (total - free), room.Total + total);
+                }
+            }
+        }
+        catch
+        {
+            // No space lines; the drives are still listed.
+        }
+        return byDisk;
+    }
+
+    /// <summary>
+    /// RAM in use right now, from the same Win32 call the widget's RAM row
+    /// reads, so the two agree. Binary GB like the widget rather than the
+    /// drives' decimal units: that is how Windows itself counts memory.
+    /// </summary>
+    private void ReadMemoryInUse()
+    {
+        var status = new MemoryStatusEx { Length = (uint)System.Runtime.InteropServices.Marshal.SizeOf<MemoryStatusEx>() };
+        if (!GlobalMemoryStatusEx(ref status) || status.TotalPhys == 0)
+            return;
+
+        ulong used = status.TotalPhys - status.AvailPhys;
+        MemoryUsed = (double)used / status.TotalPhys;
+        MemoryInUse = Invariant($"{used / (1024d * 1024 * 1024):0.0} GB in use");
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MemoryStatusEx
+    {
+        public uint Length;
+        public uint MemoryLoad;
+        public ulong TotalPhys;
+        public ulong AvailPhys;
+        public ulong TotalPageFile;
+        public ulong AvailPageFile;
+        public ulong TotalVirtual;
+        public ulong AvailVirtual;
+        public ulong AvailExtendedVirtual;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
 
     /// <summary>The figures a drive keeps on itself (SMART), as Windows hands them on.</summary>
     private sealed record Reliability(uint? Wear, uint? Temperature, uint? PowerOnHours, ulong Errors);
@@ -1489,7 +1600,7 @@ public sealed class SystemInfo
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static extern bool EnumDisplaySettingsW(string device, int modeIndex, ref DevMode devMode);
 
-    /// <summary>Game Mode, GPU scheduling, Memory integrity, Secure Boot, TPM - the "GAMING" group.</summary>
+    /// <summary>Game Mode, GPU scheduling, windowed games, background recording, mouse, Memory integrity, Secure Boot, TPM - the "GAMING" group.</summary>
     public IReadOnlyList<Check> GamingChecks { get; private set; } = Array.Empty<Check>();
 
     /// <summary>
@@ -1508,40 +1619,100 @@ public sealed class SystemInfo
         const string aboutSecureBoot = "A BIOS setting that lets only signed, trusted software start with the PC, so malware can't load before Windows";
         const string aboutTpm = "A security chip, or a part of the CPU, that keeps keys safe. Windows 11 requires it, and some anti-cheat uses it to recognise the PC";
 
+        const string aboutRecording = "Xbox Game Bar's background recording keeps the last minutes of play on record all the time, so a moment can be saved after it happened";
+        const string aboutWindowed = "Lets games in a window or borderless window use the same fast way to the screen as full screen - lower latency, and variable refresh in a window";
+        const string aboutMouse = "Windows' \"Enhance pointer precision\": the pointer moves further the faster the mouse moves. Handy on a desktop, but it makes aim inconsistent";
+
         // Missing means never changed, and Game Mode is on by default.
         checks.Add(RegistryInt(Registry.CurrentUser, @"Software\Microsoft\GameBar", "AutoGameModeEnabled") == 0
-            ? new Check("Game Mode off - Windows gives games less priority over background work", Condition.Warning, "Game Mode off", aboutGameMode)
-            : new Check("Game Mode on", Condition.Good, "Game Mode", aboutGameMode));
+            ? new Check("Game Mode off - Windows gives games less priority over background work", Condition.Warning, "Game Mode off", aboutGameMode, "games first")
+            : new Check("Game Mode on", Condition.Good, "Game Mode", aboutGameMode, "games first"));
 
         // 2 on, 1 off; missing is Windows' default, which depends on the card
         // and driver - so said as such rather than guessed.
         checks.Add(RegistryInt(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode") switch
         {
-            2 => new Check("Hardware-accelerated GPU scheduling on", Condition.Good, "GPU scheduling", aboutScheduling),
-            1 => new Check("Hardware-accelerated GPU scheduling off - DLSS and FSR frame generation need it", Condition.Warning, "GPU scheduling off", aboutScheduling),
-            _ => new Check("Hardware-accelerated GPU scheduling left at Windows' default", Condition.Unknown, "GPU scheduling: default", aboutScheduling),
+            2 => new Check("Hardware-accelerated GPU scheduling on", Condition.Good, "GPU scheduling", aboutScheduling, "frame generation"),
+            1 => new Check("Hardware-accelerated GPU scheduling off - DLSS and FSR frame generation need it", Condition.Warning, "GPU scheduling off", aboutScheduling, "frame generation"),
+            _ => new Check("Hardware-accelerated GPU scheduling left at Windows' default", Condition.Unknown, "GPU scheduling: default", aboutScheduling, "frame generation"),
+        });
+
+        // Windows keeps this in one string of "Name=value;" pairs. Missing
+        // is Windows' default, which differs between builds, so said as such.
+        string? directX = RegistryString(Registry.CurrentUser, @"Software\Microsoft\DirectX\UserGpuPreferences", "DirectXUserGlobalSettings");
+        checks.Add(directX?.Contains("SwapEffectUpgradeEnable=1", StringComparison.OrdinalIgnoreCase) == true
+            ? new Check("Optimizations for windowed games on", Condition.Good, "Windowed games", aboutWindowed, "low-latency window")
+            : directX?.Contains("SwapEffectUpgradeEnable=0", StringComparison.OrdinalIgnoreCase) == true
+            ? new Check("Optimizations for windowed games off - borderless games have more latency (Settings > Display > Graphics)", Condition.Warning, "Windowed games off", aboutWindowed, "low-latency window")
+            : new Check("Optimizations for windowed games left at Windows' default", Condition.Unknown, "Windowed: default", aboutWindowed, "low-latency window"));
+
+        // Only the always-on recording costs anything; capture on demand
+        // (Win+Alt+R) does nothing until it is pressed. A warning, since it
+        // takes a few % from the GPU in every game for a clip seldom saved.
+        // Captures turned off as a whole (AppCaptureEnabled 0) stop it too,
+        // and can leave HistoricalCaptureEnabled at 1 from before - read
+        // alone, that warned of a cost nothing was paying.
+        const string gameDvr = @"Software\Microsoft\Windows\CurrentVersion\GameDVR";
+        checks.Add(RegistryInt(Registry.CurrentUser, gameDvr, "HistoricalCaptureEnabled") == 1
+                   && RegistryInt(Registry.CurrentUser, gameDvr, "AppCaptureEnabled") != 0
+            ? new Check("Background recording on - Game Bar records all the time and takes a few % of FPS (Settings > Gaming > Captures)", Condition.Warning, "Recording on", aboutRecording, "costs FPS")
+            : new Check("Background recording off", Condition.Good, "No recording", aboutRecording, "no FPS cost"));
+
+        // "1" is "Enhance pointer precision" on. Dim, not a warning: it is
+        // a matter of taste, and the default - nothing is wrong with it.
+        checks.Add(RegistryString(Registry.CurrentUser, @"Control Panel\Mouse", "MouseSpeed") switch
+        {
+            "0" => new Check("Mouse acceleration off - the same hand movement always turns the same distance", Condition.Good, "Raw mouse", aboutMouse, "steady aim"),
+            null => new Check("Mouse acceleration unknown", Condition.Unknown, "Mouse: unknown", aboutMouse, "steady aim"),
+            _ => new Check("Mouse acceleration on - most players turn off \"Enhance pointer precision\" for steadier aim (Settings > Mouse)", Condition.Unknown, "Mouse accel on", aboutMouse, "steady aim"),
         });
 
         // Dim either way: it is a security trade-off, not a fault. Microsoft's
         // own advice for gaming PCs is that turning it off can help.
         checks.Add(RegistryInt(Registry.LocalMachine,
                                @"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled") == 1
-            ? new Check("Memory integrity on - safer, but can cost a few % in some games (Windows Security > Device security)", Condition.Unknown, "Memory integrity on", aboutIntegrity)
-            : new Check("Memory integrity off", Condition.Unknown, "Memory integrity off", aboutIntegrity));
+            ? new Check("Memory integrity on - safer, but can cost a few % in some games (Windows Security > Device security)", Condition.Unknown, "Memory integrity on", aboutIntegrity, "security vs FPS")
+            : new Check("Memory integrity off", Condition.Unknown, "Memory integrity off", aboutIntegrity, "security vs FPS"));
 
         // Missing means a legacy BIOS without Secure Boot at all.
-        checks.Add(RegistryInt(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") == 1
-            ? new Check("Secure Boot on", Condition.Good, "Secure Boot", aboutSecureBoot)
-            : new Check("Secure Boot off - some games' anti-cheat won't start without it (Valorant, Battlefield 6, Call of Duty)", Condition.Warning, "Secure Boot off", aboutSecureBoot));
+        bool secureBoot = RegistryInt(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") == 1;
+        checks.Add(secureBoot
+            ? new Check("Secure Boot on", Condition.Good, "Secure Boot", aboutSecureBoot, "anti-cheat")
+            : new Check("Secure Boot off - some games' anti-cheat won't start without it (Valorant, Battlefield 6, Call of Duty)", Condition.Warning, "Secure Boot off", aboutSecureBoot, "anti-cheat"));
 
-        checks.Add(TpmVersion() switch
+        uint tpm = TpmVersion();
+        checks.Add(tpm switch
         {
-            2 => new Check("TPM 2.0 on", Condition.Good, "TPM 2.0", aboutTpm),
-            1 => new Check("TPM 1.2 - anti-cheat that needs a TPM wants 2.0", Condition.Warning, "TPM 1.2", aboutTpm),
-            _ => new Check("No TPM found - turn on fTPM (AMD) or PTT (Intel) in the BIOS; some anti-cheat needs it", Condition.Warning, "No TPM", aboutTpm),
+            2 => new Check("TPM 2.0 on", Condition.Good, "TPM 2.0", aboutTpm, "anti-cheat"),
+            1 => new Check("TPM 1.2 - anti-cheat that needs a TPM wants 2.0", Condition.Warning, "TPM 1.2", aboutTpm, "anti-cheat"),
+            _ => new Check("No TPM found - turn on fTPM (AMD) or PTT (Intel) in the BIOS; some anti-cheat needs it", Condition.Warning, "No TPM", aboutTpm, "anti-cheat"),
         });
 
+        // The two above as one answer to the question people actually have:
+        // will the games with kernel anti-cheat start here? Said once, as a
+        // badge, rather than left to be worked out from two tiles.
+        AntiCheat = secureBoot && tpm == 2
+            ? new Check("Secure Boot and TPM 2.0 both on - games with kernel anti-cheat (Valorant, Battlefield 6, Call of Duty) can start", Condition.Good, "Anti-cheat ready")
+            : new Check($"{(secureBoot ? "TPM 2.0 missing" : tpm == 2 ? "Secure Boot off" : "Secure Boot off and TPM 2.0 missing")} - games with kernel anti-cheat (Valorant, Battlefield 6, Call of Duty) may refuse to start",
+                        Condition.Warning, "Anti-cheat not ready");
+
         GamingChecks = checks;
+    }
+
+    /// <summary>Whether kernel anti-cheat will start - the gaming group's badge. See ReadGamingChecks.</summary>
+    public Check? AntiCheat { get; private set; }
+
+    private static string? RegistryString(RegistryKey hive, string path, string name)
+    {
+        try
+        {
+            using var key = hive.OpenSubKey(path);
+            return key?.GetValue(name) as string;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static int? RegistryInt(RegistryKey hive, string path, string name)

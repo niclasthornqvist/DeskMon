@@ -1420,6 +1420,88 @@ public partial class MainWindow
             ? $"{(int)length.TotalHours} h {length.Minutes} min"
             : $"{(int)length.TotalMinutes} min";
 
+    /// <summary>The widget's background colour at a fixed, nearly opaque alpha - see Toolbar.KeyBacking.</summary>
+    private Brush KeyBacking
+    {
+        get
+        {
+            var color = (_theme.Background as SolidColorBrush)?.Color ?? Color.FromRgb(0x12, 0x12, 0x16);
+            var brush = new SolidColorBrush(Color.FromArgb(0xE6, color.R, color.G, color.B));
+            brush.Freeze();
+            return brush;
+        }
+    }
+
+    /// <summary>
+    /// BUILD in the theme's warning colour - see WidgetDevButtonChrome. Its
+    /// label and hammer too: the button's own Theme.Text and Toolbar.IconFill
+    /// win over the window's for everything inside it, so the icon styles
+    /// shared with the other keys need no copy of their own.
+    /// </summary>
+    private void ApplyDevButtonStyle()
+    {
+        var warn = (_theme.Warn as SolidColorBrush)?.Color ?? Color.FromRgb(0xE8, 0xB0, 0x30);
+        Brush At(byte alpha)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(alpha, warn.R, warn.G, warn.B));
+            brush.Freeze();
+            return brush;
+        }
+
+        // Toned down: at full strength the amber outshone the readings it
+        // sits above. The stripes and the wash still mark it as different
+        // from the everyday keys, so a fainter wash and edge are enough.
+        Resources["Toolbar.DevFill"] = At(0x14);
+        Resources["Toolbar.DevHover"] = At(0x2E);
+        Resources["Toolbar.DevEdge"] = At(0x66);
+
+        // Diagonal stripes, amber and clear, 45 degrees: a gradient repeated
+        // every 4 px with hard stops rather than a tiled drawing, so it is
+        // one frozen brush with nothing to lay out.
+        var stripes = new LinearGradientBrush
+        {
+            MappingMode = BrushMappingMode.Absolute,
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(3, 3),
+            SpreadMethod = GradientSpreadMethod.Repeat,
+        };
+        stripes.GradientStops.Add(new GradientStop(Color.FromArgb(0x80, warn.R, warn.G, warn.B), 0));
+        stripes.GradientStops.Add(new GradientStop(Color.FromArgb(0x80, warn.R, warn.G, warn.B), 0.5));
+        stripes.GradientStops.Add(new GradientStop(Colors.Transparent, 0.5));
+        stripes.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
+        stripes.Freeze();
+        Resources["Toolbar.DevStripes"] = stripes;
+
+        // Part-transparent so the label settles toward the widget's colour
+        // instead of glaring in pure amber; still readable on the dark key.
+        var text = At(0xB3);
+        ToolRebuild.Foreground = text;
+        ToolRebuild.Resources["Theme.Text"] = text;
+        ToolRebuild.Resources["Toolbar.IconFill"] = text;
+    }
+
+    /// <summary>
+    /// The toolbar's theme-only brushes: the keys' backing and BUILD's look.
+    /// Kept out of ApplyVersionStyle, which runs on every hover of the version
+    /// chip and every side window opening or closing: each new brush set on
+    /// the window's resources makes WPF walk the whole widget to re-resolve
+    /// its dynamic references, and these only change with the theme. So this
+    /// runs at start and on a settings change only.
+    /// </summary>
+    private void ApplyToolbarTheme()
+    {
+        // What the toolbar keys and the version chip sit on: the widget's
+        // own colour, nearly opaque. Their fills were faint washes over the
+        // panel, so the drifting backdrop art showed straight through behind
+        // the labels and made them hard to read while it moved. Opaque in
+        // its own colour, not the panel's alpha: over the art the panel's
+        // own see-through colour is exactly what let it through.
+        var backing = KeyBacking;
+        Resources["Toolbar.KeyBacking"] = backing;
+        VersionChipBacking.Background = backing;
+        ApplyDevButtonStyle();
+    }
+
     /// <summary>
     /// The version label's colour and size. Separate from the text, which never
     /// changes, because both of these follow settings that can - so this runs
@@ -1435,11 +1517,18 @@ public partial class MainWindow
         // The chip's own hover, not the text's: the padding round the number
         // is part of the button.
         bool lit = VersionChip.IsMouseOver || _versions is { IsVisible: true };
-        VersionText.Foreground = lit ? _theme.Section : _theme.Header;
-        VersionText.FontSize = Math.Max(8, _settings.FontSize - 2.5);
-        // An outline at rest so it looks like a button, the accent when lit.
-        VersionChip.BorderBrush = lit ? _theme.Accent : _theme.Separator;
-        VersionChip.Background = lit ? _theme.AccentAt(0x40) : Brushes.Transparent;
+        // The labels' colour at rest, a step up from the header grey it had,
+        // and semi-bold a point under the day's size: in the dim grey at
+        // 2.5 under the rows it was hard to read over a bright wallpaper or
+        // game, and the version is what people check when asking "am I up
+        // to date?". Still under the day, so the clock keeps leading.
+        VersionText.Foreground = lit ? _theme.Section : _theme.Label;
+        VersionText.FontSize = Math.Max(8, _settings.FontSize - 1.5);
+        VersionText.FontWeight = FontWeights.SemiBold;
+        // A faint fill as well as the outline at rest, so the chip reads as
+        // a button and the number has a backing of its own; the accent when lit.
+        VersionChip.BorderBrush = lit ? _theme.Accent : _theme.Shade(0x26);
+        VersionChip.Background = lit ? _theme.AccentAt(0x40) : _theme.Shade(0x0F);
 
         // The clock: the time well above the rows' size so it is readable at a
         // glance from across the desk, in the section colour. The day, date and
@@ -1452,6 +1541,8 @@ public partial class MainWindow
         // icons' so the two rows of icons match. A window resource the icon
         // styles read dynamically, so a theme change recolours them in place.
         Resources["Toolbar.IconFill"] = _theme.SectionAccent;
+        // The keys' backing and BUILD's brushes are in ApplyToolbarTheme -
+        // too costly to set again on every hover.
         ClockTime.Foreground = _theme.Section;
         ClockTime.FontSize = _settings.FontSize + 10;
         double clockSmall = Math.Max(8, _settings.FontSize - 0.5);
@@ -1463,6 +1554,9 @@ public partial class MainWindow
         ClockDate.FontSize = clockSmall;
         ClockWeek.Foreground = _theme.Label;
         ClockWeek.FontSize = clockSmall;
+        // The divider between them in the accent bar's colour, so the line
+        // takes the clock's accent rather than adding a grey of its own.
+        ClockBullet.Fill = _theme.SectionAccent;
     }
 
     /// <summary>Fires on each new minute - see UpdateClock.</summary>

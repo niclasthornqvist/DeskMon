@@ -390,6 +390,7 @@ public partial class MainWindow
         UpdateDrift();   // a strength of 0 or back from it
         ApplyMeasuring();
         ApplyVersionStyle();
+        ApplyToolbarTheme();   // a theme change is when these brushes change
 
         foreach (var entry in _allItems)
             (entry.Item as IPanelRow)?.Refresh();

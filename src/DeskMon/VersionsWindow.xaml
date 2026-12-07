@@ -24,11 +24,24 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock x:Name="TitleText" Grid.Column="0"
-                           Text="VERSIONS"
-                           Margin="12,8,8,6"
-                           FontWeight="SemiBold"
-                           VerticalAlignment="Center" />
+                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <TextBlock x:Name="TitleText"
+                               Text="VERSIONS"
+                               Margin="12,8,8,6"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center" />
+                    <!-- Developer mode, said here rather than after the
+                         widget's version number, where it crowded the toolbar:
+                         this is the window about which build is running, so
+                         "this is a build from the source" belongs with it.
+                         Shown in ApplyDeveloperBadge; coloured in ApplyTheme. -->
+                    <Border x:Name="DevBadge" Visibility="Collapsed"
+                            VerticalAlignment="Center" Margin="0,3,0,0"
+                            CornerRadius="4" BorderThickness="1" Padding="6,0,6,1"
+                            ToolTip="Developer mode&#x0a;DeveloperRebuild is on in settings.json - the widget's BUILD button rebuilds DeskMon from the source and restarts it.">
+                        <TextBlock x:Name="DevBadgeText" Text="DEVELOPER MODE" FontWeight="SemiBold" />
+                    </Border>
+                </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,4,6,0">
                     <Button Style="{StaticResource PanelButton}"

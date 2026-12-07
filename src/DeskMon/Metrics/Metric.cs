@@ -72,6 +72,13 @@ namespace DeskMon.Metrics;
 /// False for a row whose red is only a colour: VRAM full is how many games
 /// run on purpose, so a Crit level alone must not raise an alert over one.
 /// </param>
+/// <param name="SmoothOver">
+/// Optional. Shows the average of the readings over this long instead of
+/// each one as it comes, for a sensor that spikes on every burst of work -
+/// Ryzen's Tctl leaps 20 °C and back within a second or two. The number,
+/// bar and colour follow the average; the peak, alerts and session history
+/// still see every raw reading, so a real spike is never hidden.
+/// </param>
 public sealed record Metric(
     string Label,
     string Unit,
@@ -89,7 +96,8 @@ public sealed record Metric(
     string DetailNote = "One of the sensors behind the reading above, as the hardware reports it.",
     string? AlertName = null,
     Func<SensorSnapshot, string?>? Flag = null,
-    bool Alerts = true)
+    bool Alerts = true,
+    TimeSpan? SmoothOver = null)
 {
     /// <summary>
     /// Whether a threshold has been passed. For an inverted metric such as FPS

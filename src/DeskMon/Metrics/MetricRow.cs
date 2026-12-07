@@ -27,6 +27,9 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
     private string _peak = string.Empty;
     private double? _worst;
 
+    /// <summary>When _worst was reached - the peak's card says so, since "how hot did it get" is soon followed by "when?".</summary>
+    private DateTime? _worstAt;
+
     /// <summary>The reading Value was last formatted from - see Apply.</summary>
     private double _shownReading = double.NaN;
     private string? _flag;
@@ -225,12 +228,13 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
            ?? BarBrush;
 
     /// <summary>
-    /// The number on the bar: the bright heading colour while all is well,
-    /// since green text on a coloured fill was hard to read, and the amber or
-    /// red of a reading past its levels, which must still show.
+    /// The number on the bar: pure white, or black on a light theme, in every
+    /// state. The heading's light grey was dimmer than it needed to be, and
+    /// an amber or red reading put amber or red text on a fill of the same
+    /// colour - hardest to read exactly when it mattered. The fill already
+    /// turns amber or red, so the number doesn't need to as well.
     /// </summary>
-    public Brush InBarValueBrush
-        => ReferenceEquals(_valueBrush, _theme.Normal) ? _theme.Section : _valueBrush;
+    public Brush InBarValueBrush => _theme.IsLight ? Brushes.Black : Brushes.White;
 
     /// <summary>
     /// The outline round the number, in the window colour so it reads over the
@@ -391,14 +395,28 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
     /// <summary>See <see cref="ArrowSize"/>.</summary>
     public double IndicatorFontSize => ArrowSize(_settings);
 
+    /// <summary>
+    /// The fold chevron's colour: the headings' accent gradient, so the
+    /// row arrows match the heading arrows and follow the theme.
+    /// </summary>
+    public Brush AccentBrush => _theme.SectionAccent;
+
     public Visibility PeakVisibility
         => _settings.ShowPeaks ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>
-    /// One point under the row's text, not two: at two the peaks were hard to
-    /// read at a glance, and one is still enough to say "history, not live".
+    /// Half a point under the row's text, and semi-bold in the XAML: at a
+    /// full point under in the regular weight the peaks were still hard to
+    /// read at a glance over a game. Half a point is still enough, with the
+    /// icon, to say "history, not live".
     /// </summary>
-    public double PeakFontSize => Math.Max(8, _settings.FontSize - 1);
+    public double PeakFontSize => Math.Max(8, _settings.FontSize - 0.5);
+
+    /// <summary>
+    /// The chip behind the peak: a faint backing so the figure reads over a
+    /// bright game or wallpaper, and so the icon and figure read as one thing.
+    /// </summary>
+    public Brush PeakChipBrush => _theme.Shade(0x0F);
 
     /// <summary>
     /// Narrower than the value column: no unit is printed, since the row it
@@ -408,10 +426,29 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
     public double PeakWidth => Math.Max(16, _settings.PeakWidth);
 
     /// <summary>
-    /// The label colour: still quieter than the live value it is history next
-    /// to, but the header colour was so dim the peaks were hard to make out.
+    /// The label colour while the peak stayed in the safe range: still quieter
+    /// than the live value it is history next to. The warning or critical
+    /// colour once it went past those - so a spike that has passed is still
+    /// seen afterwards, which is the reason to keep a peak at all; in grey it
+    /// looked the same as a harmless one.
     /// </summary>
-    public Brush PeakBrush => _theme.Label;
+    public Brush PeakBrush
+        => LevelWorst is not double worst ? _theme.Label
+         : _metric.Exceeds(worst, _metric.Crit) ? _theme.Crit
+         : _metric.Exceeds(worst, _metric.Warn) ? _theme.Warn
+         : _theme.Label;
+
+    /// <summary>The worst of the shown (smoothed) readings since the peaks were reset - see LevelWorst.</summary>
+    private double? _worstShown;
+
+    /// <summary>
+    /// What the peak's colour is judged by. The raw worst for most rows; for a
+    /// smoothed one (Metric.SmoothOver) the worst the row itself ever showed.
+    /// Raw, the CPU temperature's peak turned amber from the very one-second
+    /// Tctl bursts the smoothing is there to hide, next to a calm reading. The
+    /// figure stays raw - how hot it really got - only its colour is calmer.
+    /// </summary>
+    private double? LevelWorst => _metric.SmoothOver is null ? _worst : _worstShown;
 
     /// <summary>
     /// The worst reading since the peaks were last reset: the highest for most
@@ -448,6 +485,8 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
     public void ResetPeak()
     {
         _worst = null;
+        _worstAt = null;
+        _worstShown = null;   // the colour starts over with the figure
         Peak = string.Empty;
         NotePeakMarker();
     }
@@ -462,7 +501,8 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
     {
         get
         {
-            Brush? level = _worst is not double worst ? _theme.Label
+            // Coloured as the peak on the row is - see LevelWorst.
+            Brush? level = LevelWorst is not double worst ? _theme.Label
                          : _metric.Exceeds(worst, _metric.Crit) ? _theme.Crit
                          : _metric.Exceeds(worst, _metric.Warn) ? _theme.Warn
                          : null;
@@ -474,26 +514,55 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
             string marker = _settings.ShowPeakMarker && _settings.ShowBars
                 ? "\nThe bright tick on the bar marks the same spot, so you can see how far the reading is from it."
                 : string.Empty;
+
+            var facts = new List<Ui.InfoTip.Fact>
+            {
+                new(_metric.Invert ? "Lowest" : "Highest", WorstText ?? "none yet", level),
+            };
+
+            // A clock time rather than "12 min ago": the card is built when
+            // the peak moves, not when it opens, so a duration would be stale
+            // by the time anyone read it. The date only when it isn't today -
+            // a widget left running overnight.
+            if (_worstAt is DateTime at)
+                facts.Add(new("Reached", at.Date == DateTime.Today
+                    ? at.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
+                    : at.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
+
+            // The limits the colour is judged by, so a yellow or red peak
+            // says how far past them it went - and a grey one how close.
+            // Named as the row's own card names them, so the two cards of one
+            // row don't call the same limits two different things.
+            if (!double.IsInfinity(_metric.Warn))
+                facts.Add(new("Amber at", Limit(_metric.Warn), _theme.Warn));
+            if (!double.IsInfinity(_metric.Crit))
+                facts.Add(new("Red at", Limit(_metric.Crit), _theme.Crit));
+
             return Ui.InfoTip.Later(_theme, _sectionKey.ToUpperInvariant(), $"{_metric.Label} peak",
                                     $"The {which} reading since the game started or the peaks were reset.{marker}",
-                                    new[] { new Ui.InfoTip.Fact(_metric.Invert ? "Lowest" : "Highest", WorstText ?? "none yet", level) },
+                                    facts,
                                     new[] { "Reset peaks is on the right-click menu." });
         }
     }
 
+    /// <summary>A threshold with the metric's own format and unit, for the peak's card.</summary>
+    private string Limit(double value)
+    {
+        string text = value.ToString(_metric.Format, CultureInfo.InvariantCulture);
+        return _metric.Unit.Length > 0 ? text + " " + _metric.Unit : text;
+    }
+
     /// <summary>
-    /// What marks the figure as a peak: a little line chart with a dot on its
-    /// highest point - or on its lowest, for FPS and its lows, where low is
-    /// the bad way. A bare ↑ or ↓ read as "going up" or "falling" rather
-    /// than "the worst it reached". The dots are tiny circles the stroke
-    /// fills in, as in the section icons. Frozen, since every row shares them.
+    /// What marks the figure as a peak: a lightning bolt - a spike, the
+    /// moment it hit hardest. Striking upwards for the highest, downwards
+    /// for FPS and its lows, where low is the bad way. Filled: at the
+    /// figures' size the thin line chart it started as blurred into a
+    /// smudge. Frozen, since every row shares them.
     /// </summary>
     public Geometry PeakIcon => _metric.Invert ? LowestIcon : HighestIcon;
 
-    private static readonly Geometry HighestIcon = FrozenGeometry(
-        "M0.5,8.5 L3,5.5 L5,7 L7.5,2 L9.5,5.5 M7.1,2 A0.4,0.4 0 1 1 7.9,2 A0.4,0.4 0 1 1 7.1,2");
-    private static readonly Geometry LowestIcon = FrozenGeometry(
-        "M0.5,2.5 L3,5.5 L5,4 L7.5,9 L9.5,5.5 M7.1,9 A0.4,0.4 0 1 1 7.9,9 A0.4,0.4 0 1 1 7.1,9");
+    private static readonly Geometry HighestIcon = FrozenGeometry("M6,9.5 L1.5,4.2 H4.6 L3.6,0.5 L8.5,6.2 H5.3 Z");
+    private static readonly Geometry LowestIcon = FrozenGeometry("M6,0.5 L1.5,5.8 H4.6 L3.6,9.5 L8.5,3.8 H5.3 Z");
 
     private static Geometry FrozenGeometry(string data)
     {
@@ -512,6 +581,8 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
     private void NotePeakMarker()
     {
         Set(nameof(PeakIconVisibility));
+        // Its colour follows the level the peak reached.
+        Set(nameof(PeakBrush));
         // The card too, which shows the figure. Only on a new peak or a
         // reset, which is where this is called from - not every tick.
         Set(nameof(PeakTooltip));
@@ -580,6 +651,13 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
     /// <summary>Right-pointing means there is more to see, down means it is open.</summary>
     public string Indicator => _isExpanded ? "▾" : "▸";
 
+    /// <summary>
+    /// The fold arrow's resting angle: down when open, right when folded.
+    /// Bound, as SectionRow.ChevronAngle is, so a row made already open
+    /// doesn't turn and pop - the click's turn is MainWindow.TurnArrow.
+    /// </summary>
+    public double ChevronAngle => _isExpanded ? 0 : -90;
+
     public bool IsExpanded
     {
         get => _isExpanded;
@@ -590,6 +668,7 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
 
             _isExpanded = value;
             Set(nameof(IsExpanded));
+            Set(nameof(ChevronAngle));
             Set(nameof(Indicator));
             Set(nameof(IndicatorTooltip));   // it says "fold" when open, "show" when not
         }
@@ -662,7 +741,6 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
             // else to notice the change.
             Set(nameof(BarBrush));
             Set(nameof(InBarFillBrush));
-            Set(nameof(InBarValueBrush));
         }
     }
 
@@ -708,6 +786,34 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
         Set(nameof(ContentOpacity));
     }
 
+    /// <summary>The readings inside the smoothing window, oldest first; null for a row that isn't smoothed.</summary>
+    private Queue<(DateTime At, double Value)>? _recent;
+
+    /// <summary>
+    /// The average of the readings over the last <see cref="Metric.SmoothOver"/>,
+    /// this one included - or <paramref name="raw"/> as it is for a row
+    /// without it. Kept by time rather than by count so the window stays the
+    /// same length whatever the sensor interval is set to.
+    /// </summary>
+    private double Smoothed(double raw)
+    {
+        if (_metric.SmoothOver is not TimeSpan window)
+            return raw;
+
+        var now = DateTime.UtcNow;
+        _recent ??= new Queue<(DateTime, double)>();
+        _recent.Enqueue((now, raw));
+
+        // Older ones dropped; the one just added always stays.
+        while (_recent.Count > 1 && now - _recent.Peek().At > window)
+            _recent.Dequeue();
+
+        double sum = 0;
+        foreach (var (_, value) in _recent)
+            sum += value;
+        return sum / _recent.Count;
+    }
+
     /// <summary>Pulls this row's number out of a snapshot and restyles it.</summary>
     public void Apply(SensorSnapshot snapshot)
     {
@@ -736,8 +842,11 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
             // A bad lambda in MetricRegistry shouldn't take down the widget.
         }
 
-        if (reading is not double value || double.IsNaN(value))
+        if (reading is not double raw || double.IsNaN(raw))
         {
+            // Started afresh when the sensor comes back: an average reaching
+            // back across the gap would blend in a reading from long ago.
+            _recent?.Clear();
             Value = "n/a";
             BarWidth = 0;
             NoteFraction(0);
@@ -747,6 +856,10 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
         }
 
         NoteUnavailable(false);
+
+        // What the row shows: the raw reading, or its recent average for a
+        // spiky sensor - see Metric.SmoothOver. The peak below keeps the raw.
+        double value = Smoothed(raw);
 
         // Formatted only when the reading moved: many stand still for minutes
         // (RAM, disk use, a capped FPS), and two new strings per row per tick
@@ -761,11 +874,26 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
 
         // Only the worst is kept. A live number cannot answer "what did it
         // actually reach while I was playing?", and that is the question.
-        if (_worst is null || (_metric.Invert ? value < _worst : value > _worst))
+        // From the raw reading, not the smoothed one: the peak answers how hot
+        // it really got, and an average would shave the top off every spike.
+        if (_worst is null || (_metric.Invert ? raw < _worst : raw > _worst))
         {
-            _worst = value;
-            Peak = value.ToString(_metric.Format, CultureInfo.InvariantCulture);   // marked by PeakIcon
+            _worst = raw;
+            _worstAt = DateTime.Now;   // for the card's "reached at"
+            Peak = raw.ToString(_metric.Format, CultureInfo.InvariantCulture);   // marked by PeakIcon
             NotePeakMarker();
+        }
+
+        // The shown reading's own worst, for the peak's colour on a smoothed
+        // row - see LevelWorst. The average can climb after the raw peak has
+        // passed, so its colour is told separately; only when it climbs,
+        // which a smoothed row does rarely once warm.
+        if (_metric.SmoothOver is not null
+            && (_worstShown is null || (_metric.Invert ? value < _worstShown : value > _worstShown)))
+        {
+            _worstShown = value;
+            Set(nameof(PeakBrush));
+            Set(nameof(PeakTooltip));
         }
 
         // A segmented or dotted bar fills whole blocks or dots: a partly lit
@@ -963,11 +1091,36 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
         // bool twice, several properties a row, every row, every tick.
         if (EqualityComparer<T>.Default.Equals(field, value)) return;
         field = value;
+        if (_quiet)
+            return;   // kept, and shown at once when the row is unfolded - see SetQuiet
         // Shared args rather than a new one per change - see ChangeArgs.
         PropertyChanged?.Invoke(this, ChangeArgs.For(name));
     }
 
     /// <summary>A null name is WPF's "every property on this object changed".</summary>
     private void Set(string? name)
-        => PropertyChanged?.Invoke(this, ChangeArgs.For(name));
+    {
+        if (!_quiet)
+            PropertyChanged?.Invoke(this, ChangeArgs.For(name));
+    }
+
+    private bool _quiet;
+
+    /// <summary>
+    /// Quiet while the row's section is folded. The row stays on the panel,
+    /// hidden, so the shared label and peak widths don't move - but a hidden
+    /// row is still measured, and every change it announced was bound and
+    /// measured each tick for nothing, so folding saved no work at all. The
+    /// readings and peaks are still kept; they are shown in one go, with a
+    /// refresh of everything, when the row comes back.
+    /// </summary>
+    public void SetQuiet(bool quiet)
+    {
+        if (_quiet == quiet)
+            return;
+
+        _quiet = quiet;
+        if (!quiet)
+            Set(null);
+    }
 }

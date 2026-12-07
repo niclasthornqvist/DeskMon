@@ -123,6 +123,20 @@ public sealed class UiTheme
         accent.Freeze();
         SectionAccent = accent;
 
+        // The rule under each heading: the accent pair left to right, fading
+        // out before the right edge. Fading rather than a solid line so it
+        // reads as part of the heading, not as another separator next to the
+        // grey line between sections. Relative points, so it fits any width
+        // the side-by-side layout gives a section.
+        var rule = new LinearGradientBrush(new GradientStopCollection
+        {
+            new(BarGradientStart, 0),
+            new(Color.FromArgb((byte)(BarGradientEnd.A * 0.55), BarGradientEnd.R, BarGradientEnd.G, BarGradientEnd.B), 0.45),
+            new(Color.FromArgb(0, BarGradientEnd.R, BarGradientEnd.G, BarGradientEnd.B), 1),
+        }, new Point(0, 0), new Point(1, 0));
+        rule.Freeze();
+        SectionRule = rule;
+
         ApplyBarStyle(settings);
         Unavailable = Make(settings.UnavailableColor, "#FF6B7280");
 
@@ -367,6 +381,9 @@ public sealed class UiTheme
 
     /// <summary>The short bar before each section heading.</summary>
     public Brush SectionAccent { get; private set; } = Brushes.Transparent;
+
+    /// <summary>The fading accent line under each section heading.</summary>
+    public Brush SectionRule { get; private set; } = Brushes.Transparent;
 
     /// <summary>The gradient ending in the warning or critical colour; null when BarGradient is off.</summary>
     public Brush? BarGradientWarn { get; private set; }

@@ -144,6 +144,49 @@ public sealed class SectionRow : INotifyPropertyChanged, IPanelRow
     public double FontSize => Math.Max(8, _settings.FontSize - 1.5);
 
     /// <summary>
+    /// The fading accent line under the heading - see UiTheme.SectionRule.
+    /// Shown folded or open, so the heading looks the same either way.
+    /// </summary>
+    public Brush RuleBrush => _theme.SectionRule;
+
+    /// <summary>
+    /// "N/A" under a folded heading, side by side only: there the folded
+    /// section keeps its column's room, and an empty column looked like a
+    /// section that had failed to load. Stacked, a folded section is meant
+    /// to take one line, so nothing is added there.
+    /// </summary>
+    public Visibility FoldedVisibility
+        => _foldedMark && string.Equals(_settings.WidgetLayout, "horizontal", StringComparison.OrdinalIgnoreCase)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    private bool _foldedMark;
+
+    /// <summary>
+    /// Shows or hides the N/A. Set by the window when the folded rows are
+    /// actually off the panel, not when IsCollapsed flips: the rows fade out
+    /// first, and an N/A taking its room at the click pushed them 33 px down
+    /// while they faded - CPU and GPU jumping at every fold.
+    /// </summary>
+    public void SetFoldedMark(bool show)
+    {
+        if (_foldedMark == show)
+            return;
+
+        _foldedMark = show;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FoldedVisibility)));
+    }
+
+    /// <summary>
+    /// The heading's own colour: the pill belongs to the heading above it,
+    /// and the dim "no reading" grey was lost on its accent wash. Larger
+    /// than the rows' text, since it is alone in the middle of an empty
+    /// column; from the font setting so it scales with the rest.
+    /// </summary>
+    public Brush FoldedBrush => _theme.Section;
+    public double FoldedFontSize => _settings.FontSize + 3;
+
+    /// <summary>
     /// The fold arrow, drawn larger than the heading beside it - same reasoning
     /// as the metric rows, and the same size, so the two line up.
     /// </summary>
@@ -151,6 +194,13 @@ public sealed class SectionRow : INotifyPropertyChanged, IPanelRow
 
     /// <summary>The section's name in the code, stable across renames.</summary>
     public string Key { get; }
+
+    /// <summary>
+    /// The fold arrow's resting angle: up while folded. Bound rather than
+    /// set by a trigger, so a heading made already folded starts there
+    /// instead of turning - the click's turn is MainWindow.TurnArrow.
+    /// </summary>
+    public double ChevronAngle => _isCollapsed ? 180 : 0;
 
     /// <summary>Whether this section's rows are hidden.</summary>
     public bool IsCollapsed
@@ -163,6 +213,7 @@ public sealed class SectionRow : INotifyPropertyChanged, IPanelRow
 
             _isCollapsed = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsCollapsed)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChevronAngle)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Indicator)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Tooltip)));
         }

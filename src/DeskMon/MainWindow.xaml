@@ -59,6 +59,11 @@
             <ControlTemplate x:Key="WidgetToolToggleChrome" TargetType="ToggleButton">
                 <Border Background="Transparent" Padding="0,0,3,0">
                     <Grid x:Name="Body" RenderTransformOrigin="0.5,0.5">
+                        <!-- A backing in the widget's own colour, nearly
+                             solid, under the key's faint fill - see
+                             Toolbar.KeyBacking in ApplyVersionStyle. -->
+                        <Border Background="{DynamicResource Toolbar.KeyBacking}" IsHitTestVisible="False"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}" />
                         <Border x:Name="Back" Background="{DynamicResource Theme.Ov.0F}"
                                 BorderBrush="{DynamicResource Theme.Ov.26}" BorderThickness="1"
                                 CornerRadius="{DynamicResource Theme.CornerSmall}" />
@@ -72,15 +77,19 @@
                     </Grid>
                 </Border>
                 <ControlTemplate.Triggers>
+                    <!-- Hover and lit both stronger than they were (Ov.26 / Accent.40):
+                         on the see-through widget over a bright desktop or game, the
+                         faint wash barely showed which key the mouse was on or which
+                         window was open. Hover stays neutral so it can't be taken for lit. -->
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.26}" />
-                        <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource Theme.Ov.40}" />
+                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.40}" />
+                        <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource Theme.Ov.8F}" />
                         <Setter Property="Foreground" Value="{DynamicResource Theme.Text}" />
                     </Trigger>
                     <!-- After hover, so an open window's button stays lit under the mouse. -->
                     <Trigger Property="IsChecked" Value="True">
-                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Accent.40}" />
-                        <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource Theme.Accent.80}" />
+                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Accent.70}" />
+                        <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource Theme.Accent}" />
                         <Setter Property="Foreground" Value="{DynamicResource Theme.Text}" />
                     </Trigger>
                     <!-- Last, so it wins over hover and lit while the button is held. -->
@@ -101,6 +110,11 @@
             <ControlTemplate x:Key="WidgetToolButtonChrome" TargetType="Button">
                 <Border Background="Transparent" Padding="0,0,3,0">
                     <Grid x:Name="Body" RenderTransformOrigin="0.5,0.5">
+                        <!-- A backing in the widget's own colour, nearly
+                             solid, under the key's faint fill - see
+                             Toolbar.KeyBacking in ApplyVersionStyle. -->
+                        <Border Background="{DynamicResource Toolbar.KeyBacking}" IsHitTestVisible="False"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}" />
                         <Border x:Name="Back" Background="{DynamicResource Theme.Ov.0F}"
                                 BorderBrush="{DynamicResource Theme.Ov.26}" BorderThickness="1"
                                 CornerRadius="{DynamicResource Theme.CornerSmall}" />
@@ -115,8 +129,8 @@
                 </Border>
                 <ControlTemplate.Triggers>
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.26}" />
-                        <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource Theme.Ov.40}" />
+                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.40}" />
+                        <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource Theme.Ov.8F}" />
                         <Setter Property="Foreground" Value="{DynamicResource Theme.Text}" />
                     </Trigger>
                     <Trigger Property="IsPressed" Value="True">
@@ -126,6 +140,52 @@
                             </Setter.Value>
                         </Setter>
                         <Setter TargetName="Back" Property="Background" Value="{DynamicResource Theme.Ov.0A}" />
+                        <Setter TargetName="Sheen" Property="Opacity" Value="0" />
+                    </Trigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter TargetName="Back" Property="Opacity" Value="0.4" />
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+
+            <!-- BUILD's own look, so it can't pass for one of the everyday
+                 keys: it runs the source tree as administrator and restarts
+                 the widget, and only exists in developer mode. The same key
+                 shape, but in the warning colour - an amber wash and edge -
+                 with hazard stripes along its foot, the usual "work in
+                 progress" sign. The Toolbar.Dev* brushes follow the theme's
+                 warning colour; see ApplyVersionStyle. -->
+            <ControlTemplate x:Key="WidgetDevButtonChrome" TargetType="Button">
+                <Border Background="Transparent" Padding="0,0,3,0">
+                    <Grid x:Name="Body" RenderTransformOrigin="0.5,0.5">
+                        <Border Background="{DynamicResource Toolbar.KeyBacking}" IsHitTestVisible="False"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}" />
+                        <Border x:Name="Back" Background="{DynamicResource Toolbar.DevFill}"
+                                BorderBrush="{DynamicResource Toolbar.DevEdge}" BorderThickness="1"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}" />
+                        <Border x:Name="Sheen" Margin="1" IsHitTestVisible="False"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}"
+                                Background="{DynamicResource Theme.Ov.1A}"
+                                OpacityMask="{StaticResource WidgetToolSheenMask}" />
+                        <!-- The stripes inside the edge, at the bottom, under
+                             the label so they never cross the text. -->
+                        <Border Height="3" Margin="2,0,2,1.5" VerticalAlignment="Bottom" IsHitTestVisible="False"
+                                CornerRadius="1" Background="{DynamicResource Toolbar.DevStripes}" />
+                        <Border BorderThickness="1" Padding="{TemplateBinding Padding}" Margin="0,0,0,2">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Grid>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource Toolbar.DevHover}" />
+                    </Trigger>
+                    <Trigger Property="IsPressed" Value="True">
+                        <Setter TargetName="Body" Property="RenderTransform">
+                            <Setter.Value>
+                                <ScaleTransform ScaleX="0.93" ScaleY="0.93" />
+                            </Setter.Value>
+                        </Setter>
                         <Setter TargetName="Sheen" Property="Opacity" Value="0" />
                     </Trigger>
                     <Trigger Property="IsEnabled" Value="False">
@@ -176,6 +236,67 @@
                 <Setter Property="Template" Value="{StaticResource WidgetToolButtonChrome}" />
             </Style>
 
+            <!-- The hide and close glyphs in the widget's top-right corner. A
+                 little heavier than the 1 px toolbar icons, with round ends:
+                 at 10 px a hairline with square ends looked thin and clipped,
+                 more like a stray mark than a button. Margin 0 clears
+                 ToolIcon's gap before a label, which would push a lone glyph
+                 off-centre. -->
+            <Style x:Key="WidgetCornerGlyph" TargetType="Path" BasedOn="{StaticResource WidgetToolIcon}">
+                <Setter Property="Width" Value="12" />
+                <Setter Property="Height" Value="12" />
+                <Setter Property="Margin" Value="0" />
+                <Setter Property="StrokeThickness" Value="1.3" />
+                <Setter Property="StrokeStartLineCap" Value="Round" />
+                <Setter Property="StrokeEndLineCap" Value="Round" />
+            </Style>
+
+            <!-- WidgetToolButtonChrome for the close button, with the X built in
+                 so a trigger can reach it: under the mouse the key turns red
+                 and the X white, as close does on any Windows title bar - the
+                 one button here that ends the program should look it before
+                 it is clicked. The red is fixed, not a theme colour: it means
+                 "close" whatever the accent is. -->
+            <ControlTemplate x:Key="WidgetCloseChrome" TargetType="Button">
+                <Border Background="Transparent" Padding="0,0,3,0">
+                    <Grid x:Name="Body" RenderTransformOrigin="0.5,0.5">
+                        <!-- A backing in the widget's own colour, nearly
+                             solid, under the key's faint fill - see
+                             Toolbar.KeyBacking in ApplyVersionStyle. -->
+                        <Border Background="{DynamicResource Toolbar.KeyBacking}" IsHitTestVisible="False"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}" />
+                        <Border x:Name="Back" Background="{DynamicResource Theme.Ov.0F}"
+                                BorderBrush="{DynamicResource Theme.Ov.26}" BorderThickness="1"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}" />
+                        <Border x:Name="Sheen" Margin="1" IsHitTestVisible="False"
+                                CornerRadius="{DynamicResource Theme.CornerSmall}"
+                                Background="{DynamicResource Theme.Ov.1A}"
+                                OpacityMask="{StaticResource WidgetToolSheenMask}" />
+                        <Border BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <Path x:Name="Glyph" Style="{StaticResource WidgetCornerGlyph}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Data="M3,3 L9,9 M9,3 L3,9" />
+                        </Border>
+                    </Grid>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Back" Property="Background" Value="#E0D92B3A" />
+                        <Setter TargetName="Back" Property="BorderBrush" Value="#FFE8505E" />
+                        <Setter TargetName="Glyph" Property="Stroke" Value="White" />
+                    </Trigger>
+                    <Trigger Property="IsPressed" Value="True">
+                        <Setter TargetName="Body" Property="RenderTransform">
+                            <Setter.Value>
+                                <ScaleTransform ScaleX="0.93" ScaleY="0.93" />
+                            </Setter.Value>
+                        </Setter>
+                        <Setter TargetName="Back" Property="Background" Value="#FFA81F2C" />
+                        <Setter TargetName="Sheen" Property="Opacity" Value="0" />
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+
             <!-- The hover highlight behind a row: a faint rounded strip, the
                  toolbar's hover colour at about half strength so a row under
                  the mouse lifts without competing with its own readings.
@@ -185,10 +306,27 @@
                  flush against the edge of the strip. Having no content, it
                  asks for no room - the row and the panel keep their size.
                  Not hit-testable: the row it sits in decides what the mouse
-                 is over. -->
+                 is over.
+
+                 Tinted in the accent rather than the plain grey overlay, with
+                 a solid accent edge on the left, fading out to the right: the
+                 flat grey wash looked dull and, on a bright desktop, barely
+                 showed which row was under the mouse. The fade keeps the tint
+                 behind the label and leaves the readings at the right on
+                 almost clear glass, so they still don't have to compete. A
+                 theme brush plus a mask, as a gradient can't take a theme
+                 colour - it follows accent changes like everything else. -->
+            <LinearGradientBrush x:Key="RowHoverFade" StartPoint="0,0" EndPoint="1,0">
+                <GradientStop Color="#FF000000" Offset="0" />
+                <GradientStop Color="#99000000" Offset="0.45" />
+                <GradientStop Color="#33000000" Offset="1" />
+            </LinearGradientBrush>
             <Style x:Key="RowHover" TargetType="Border">
                 <Setter Property="CornerRadius" Value="4" />
-                <Setter Property="Background" Value="{DynamicResource Theme.Ov.14}" />
+                <Setter Property="Background" Value="{DynamicResource Theme.Accent.40}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource Theme.Accent}" />
+                <Setter Property="BorderThickness" Value="2,0,0,0" />
+                <Setter Property="OpacityMask" Value="{StaticResource RowHoverFade}" />
                 <Setter Property="Opacity" Value="0" />
                 <Setter Property="IsHitTestVisible" Value="False" />
             </Style>
@@ -272,13 +410,21 @@
                               ToolTip="Hardware info&#x0a;What the PC is made of, with checks for updates and for settings that hold games back."
                               Click="ToolHardware_Click">
                     <StackPanel Orientation="Horizontal">
+                        <!-- A PC tower: the case shaded, a drive bay and the
+                             power button solid, two vent slots between. Was a
+                             chip, which said "CPU" - the window lists the whole
+                             machine (CPU, GPU, memory, drives, board), and the
+                             case is the thing that holds all of it. Lines on
+                             half pixels, like the other icons, so it stays sharp. -->
                         <Grid>
-                            <Path Style="{StaticResource WidgetToolShade}" Data="M3.5,3.5 H10.5 V10.5 H3.5 Z" />
-                            <Path Style="{StaticResource WidgetToolFill}" Data="M5,5 H9 V9 H5 Z" />
+                            <Path Style="{StaticResource WidgetToolShade}" Data="M3.5,0.5 H10.5 V13.5 H3.5 Z" />
+                            <Path Style="{StaticResource WidgetToolFill}"
+                                  Data="M5.5,2.5 H8.5 V4.5 H5.5 Z
+                                        M5.8,10.5 A1.2,1.2 0 1 1 8.2,10.5 A1.2,1.2 0 1 1 5.8,10.5 Z" />
                             <Path Style="{StaticResource WidgetToolIcon}"
-                                  Data="M3.5,3.5 H10.5 V10.5 H3.5 Z
-                                        M5.5,1 V3.5 M8.5,1 V3.5 M5.5,10.5 V13 M8.5,10.5 V13
-                                        M1,5.5 H3.5 M1,8.5 H3.5 M10.5,5.5 H13 M10.5,8.5 H13" />
+                                  Data="M3.5,0.5 H10.5 V13.5 H3.5 Z
+                                        M5.5,2.5 H8.5 V4.5 H5.5 Z
+                                        M5.5,6.5 H8.5 M5.5,8.5 H8.5" />
                         </Grid>
                         <TextBlock Text="HW" />
                     </StackPanel>
@@ -381,6 +527,7 @@
                      settings.json and Build.ps1 is there - see ToolRebuild_Click.
                      A hammer: head across the top, handle down from it. -->
                 <Button x:Name="ToolRebuild" Style="{StaticResource WidgetToolButton}"
+                        Template="{StaticResource WidgetDevButtonChrome}"
                         Visibility="Collapsed" Click="ToolRebuild_Click">
                     <StackPanel Orientation="Horizontal">
                         <!-- The head shaded, a solid grip on the handle. -->
@@ -408,54 +555,141 @@
                      toolbar. The clock had a row of its own at the bottom of
                      the widget; up here it shares the toolbar's row, and the
                      widget is that much shorter. -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal"
-                            HorizontalAlignment="Right" VerticalAlignment="Center">
+                <!-- Named so the clock can move with the widget's right edge
+                     while the columns slide after a fold - see ShowEdge. -->
+                <!-- A grid, not a row: the date and week line runs under both
+                     the clock and the corner buttons, so the week can end at
+                     the widget's right edge, under close, rather than under
+                     the version in the middle of the toolbar. -->
+                <Grid x:Name="ToolbarRight" Grid.Column="1"
+                      HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />   <!-- accent bar -->
+                        <ColumnDefinition Width="Auto" />   <!-- time, day, version -->
+                        <ColumnDefinition Width="Auto" />   <!-- hide, close -->
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                <!-- The time, large, with the day and date stacked small beside
-                     it - a desk clock rather than a footnote, led by the same
-                     accent bar as the section headings so it reads as part of
-                     the widget. Ticked over on the minute - see UpdateClock;
-                     sized and coloured in ApplyVersionStyle, as both follow
-                     settings. -->
-                <StackPanel x:Name="ClockPanel" Orientation="Horizontal"
-                            VerticalAlignment="Center" Margin="10,0,0,0">
-                    <Border x:Name="ClockAccent" Width="3" CornerRadius="1.5" Margin="0,2,7,2" />
+                <!-- The time, large, with the day and version beside it - a desk
+                     clock rather than a footnote, led by the same accent bar as
+                     the section headings so it reads as part of the widget; the
+                     bar runs down past the date line too. Ticked over on the
+                     minute - see UpdateClock; sized and coloured in
+                     ApplyVersionStyle, as both follow settings. -->
+                    <Border x:Name="ClockAccent" Grid.RowSpan="2" Width="3" CornerRadius="1.5" Margin="0,2,7,2" />
+                    <StackPanel x:Name="ClockPanel" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="ClockTime" FontWeight="Bold" VerticalAlignment="Center" />
-                    <StackPanel VerticalAlignment="Center" Margin="8,0,0,0">
-                        <!-- The version on the day's line, right after the day
-                             name: it used to be a column of its own at the far
-                             right of the toolbar, which widened the widget by
-                             its whole width. Here it sits above the date, which
-                             is the longer line, so it adds none. -->
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock x:Name="ClockDay" FontWeight="SemiBold" />
-                            <!-- A small chip, not bare text, so it reads as a
-                                 button: an outline always, lit in the accent
-                                 under the mouse or while its window is open -
-                                 see ApplyVersionStyle. The chip takes the
-                                 clicks, so its padding counts too. -->
-                            <Border x:Name="VersionChip"
-                                    VerticalAlignment="Center"
-                                    Margin="8,0,0,0" Padding="6,0,6,1"
-                                    CornerRadius="4" BorderThickness="1"
-                                    Background="Transparent" Cursor="Hand"
-                                    MouseLeftButtonDown="VersionText_MouseLeftButtonDown"
-                                    MouseEnter="VersionText_HoverChanged"
-                                    MouseLeave="VersionText_HoverChanged">
-                                <TextBlock x:Name="VersionText" VerticalAlignment="Center" />
-                            </Border>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                            <TextBlock x:Name="ClockDay" FontWeight="SemiBold" VerticalAlignment="Center" />
                         </StackPanel>
-                        <!-- Date at the left and week at the right of the line,
-                             rather than one string joined by a bullet: split,
-                             each is found at a glance at its own end, and the
-                             line spans the day's line above it. -->
-                        <DockPanel>
-                            <TextBlock x:Name="ClockWeek" DockPanel.Dock="Right" Margin="10,0,0,0" />
-                            <TextBlock x:Name="ClockDate" HorizontalAlignment="Left" />
-                        </DockPanel>
                     </StackPanel>
+
+                    <!-- Date and week side by side under the time, kept apart
+                         by a small accent dot rather than a typed "•": drawn,
+                         it sits centred on the figures at any font and takes
+                         the accent, so it reads as part of the clock's design
+                         rather than punctuation. Coloured in ApplyVersionStyle. -->
+                    <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal"
+                                HorizontalAlignment="Left" Margin="0,1,0,0">
+                        <TextBlock x:Name="ClockDate" VerticalAlignment="Center" />
+                        <Ellipse x:Name="ClockBullet" Width="4" Height="4" Margin="7,1,7,0"
+                                 VerticalAlignment="Center" />
+                        <TextBlock x:Name="ClockWeek" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                <!-- Minimise and close, the usual corner of a window. The widget
+                     is kept out of the taskbar, so "minimise" is the tray's
+                     Hide widget - the same handler as the right-click menu, so
+                     the tray's Show/Hide label stays right and a left click on
+                     the tray icon brings it back. Close is Exit, through the
+                     same shutdown as the menus so typed notes are saved.
+                     Inside ToolbarRight, so they move with the clock while the
+                     columns slide (ShowEdge), and are there when the width is
+                     measured at load (LockPanelWidth). Icon only: the corner
+                     glyphs need no label, and a label would widen the widget.
+                     Tucked into the panel's top-right corner by negative
+                     margins, into its padding, the way a window's own corner
+                     buttons sit: -11 on the right leaves the visible key about
+                     4 px from the edge (the chrome keeps a 3 px strip on its
+                     right), close enough to read as the corner but clear of
+                     the rounded border. -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="10,-3,-11,0">
+                    <!-- The version, as the patch notes' button, first in the
+                         corner row: it sat on the day's line, where it read as
+                         part of the date. Here, with the window keys, it is
+                         one of the widget's controls - and it no longer pushes
+                         the clock wider. Stretched to the row so it is exactly
+                         as tall as the keys beside it, with the same 3 px gap
+                         after it that their chrome keeps.
+
+                         A small chip, not bare text, so it reads as a button:
+                         an outline always, lit in the accent under the mouse
+                         or while its window is open - see ApplyVersionStyle.
+                         The chip takes the clicks, so its padding counts too.
+                         On the same backing as the keys - see Toolbar.KeyBacking. -->
+                    <Border x:Name="VersionChipBacking" VerticalAlignment="Stretch"
+                            Margin="0,0,3,0" CornerRadius="4">
+                    <Border x:Name="VersionChip"
+                            Padding="6,0,6,1"
+                            CornerRadius="4" BorderThickness="1"
+                            Background="Transparent" Cursor="Hand"
+                            MouseLeftButtonDown="VersionText_MouseLeftButtonDown"
+                            MouseEnter="VersionText_HoverChanged"
+                            MouseLeave="VersionText_HoverChanged">
+                        <TextBlock x:Name="VersionText" VerticalAlignment="Center" />
+                    </Border>
+                    </Border>
+                    <!-- Smaller than the labelled keys - a 12 px glyph and
+                         tighter padding - so they read as window chrome, not
+                         as two more of the HW/LOG row. The glyphs' look is in
+                         WidgetCornerGlyph; close has its own chrome so it can
+                         go red under the mouse - see WidgetCloseChrome. -->
+                    <Button Style="{StaticResource WidgetToolButton}" Padding="4,1"
+                            ToolTip="Hide&#x0a;Click the tray icon to bring the widget back."
+                            Click="MenuHideWidget_Click">
+                        <!-- Low in the box, where a minimise bar sits on any
+                             window, so it reads as "minimise" and not "minus". -->
+                        <Path Style="{StaticResource WidgetCornerGlyph}" Data="M2.5,9 H9.5" />
+                    </Button>
+                    <Button Style="{StaticResource WidgetToolButton}" Padding="4,1"
+                            Template="{StaticResource WidgetCloseChrome}"
+                            ToolTip="Exit DeskMon"
+                            Click="MenuExit_Click" />
                 </StackPanel>
-                </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- A divider between the toolbar and the readings: a faint lit edge
+                 with a soft shadow falling from it, so the button row looks
+                 raised over the panel rather than cut off by a flat rule.
+                 Neutral, not the accent: the section headings below already
+                 have accent lines, and a third accent line here would compete
+                 with them. The edge is the theme's overlay shade so it shows
+                 on light and dark themes alike; the shadow is plain black,
+                 which reads as shadow on both. Faded out at both ends by the
+                 mask, so it never runs hard into the rounded border.
+                 Not hit-testable: the panel under it keeps "Drag to move". -->
+            <Grid DockPanel.Dock="Top" Height="6" Margin="-4,0,-4,3" IsHitTestVisible="False">
+                <Grid.OpacityMask>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#00000000" Offset="0" />
+                        <GradientStop Color="#FF000000" Offset="0.15" />
+                        <GradientStop Color="#FF000000" Offset="0.85" />
+                        <GradientStop Color="#00000000" Offset="1" />
+                    </LinearGradientBrush>
+                </Grid.OpacityMask>
+                <Border Height="1" VerticalAlignment="Top" Background="{DynamicResource Theme.Ov.33}" />
+                <Border Height="5" VerticalAlignment="Bottom">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#59000000" Offset="0" />
+                            <GradientStop Color="#00000000" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
             </Grid>
 
             <!-- IsSharedSizeScope: the metric rows' MetricSide columns are one
@@ -493,8 +727,13 @@
 
                     <!-- "USAGE" / "TEMPERATURE", with a separator above all but the first. -->
                     <DataTemplate DataType="{x:Type m:SectionRow}">
-                        <StackPanel>
-                            <Border Height="1"
+                        <!-- A DockPanel rather than a StackPanel: everything is
+                             docked to the top as before, and the folded N/A,
+                             last, fills what is left - the rest of the column
+                             when SectionsPanel stretches a folded heading - so
+                             it can centre in it. -->
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top" Height="1"
                                     Background="{Binding SeparatorBrush}"
                                     Visibility="{Binding SeparatorVisibility}"
                                     Margin="{Binding SeparatorMargin}" />
@@ -504,7 +743,7 @@
                                  glyphs. -->
                             <!-- A hand, since a heading is both a button (click to
                                  fold) and a handle (drag to move the section). -->
-                            <Grid x:Name="Strip" Margin="{Binding TitleMargin}" Background="Transparent"
+                            <Grid x:Name="Strip" DockPanel.Dock="Top" Margin="{Binding TitleMargin}" Background="Transparent"
                                   ToolTip="{Binding Tooltip}" Cursor="Hand">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
@@ -519,10 +758,13 @@
                                 <!-- While the heading is being dragged: the hover
                                      strip at double strength, held for the whole
                                      drag. A separate border because the hover one's
-                                     opacity belongs to its fade animations. -->
+                                     opacity belongs to its fade animations. The
+                                     accent at its stronger step, now that the
+                                     hover is accent-tinted: the old grey Ov.2E
+                                     would have looked weaker than plain hover. -->
                                 <Border x:Name="Lifted" Grid.ColumnSpan="3" Margin="-5,-2,-4,-2"
                                         Style="{StaticResource RowHover}"
-                                        Background="{DynamicResource Theme.Ov.2E}" />
+                                        Background="{DynamicResource Theme.Accent.70}" />
 
                                 <!-- The section's icon, drawn like the toolbar's and
                                      in the heading's own colour so the two read as
@@ -614,14 +856,92 @@
                                     </TextBlock.RenderTransform>
                                 </TextBlock>
 
-                                <TextBlock Grid.Column="2"
-                                           Text="{Binding Indicator}"
-                                           Margin="8,0,0,0"
-                                           VerticalAlignment="Center"
-                                           Foreground="{Binding Brush}"
-                                           FontSize="{Binding IndicatorFontSize}" />
+                                <!-- The fold arrow: a drawn chevron in the accent
+                                     gradient inside a faint accent ring, rather than
+                                     a ▾ / ▴ glyph - a glyph's shape and weight
+                                     depend on the chosen font, and it can't turn.
+                                     The chevron rotates (down open, up folded) so
+                                     a click shows the change as motion instead of a
+                                     swapped character. Sized from IndicatorFontSize
+                                     so it scales with the text and lines up with the
+                                     rows' arrows. -->
+                                <Grid x:Name="Arrow" Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center"
+                                      Width="{Binding IndicatorFontSize}" Height="{Binding IndicatorFontSize}"
+                                      RenderTransformOrigin="0.5,0.5">
+                                    <!-- For the pop on a click - see MainWindow.TurnArrow. -->
+                                    <Grid.RenderTransform>
+                                        <ScaleTransform />
+                                    </Grid.RenderTransform>
+                                    <Ellipse x:Name="ArrowRing"
+                                             Fill="{DynamicResource Theme.Accent.14}"
+                                             Stroke="{DynamicResource Theme.Accent.40}"
+                                             StrokeThickness="1" Opacity="0.7" />
+                                    <Viewbox>
+                                        <Path x:Name="Chevron" Width="16" Height="16"
+                                              Data="M4,6.5 L8,10.5 L12,6.5"
+                                              Stroke="{Binding AccentBrush}"
+                                              StrokeThickness="1.8"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"
+                                              RenderTransformOrigin="0.5,0.5">
+                                            <Path.RenderTransform>
+                                                <!-- Resting angle bound, so a heading made
+                                                     already folded starts pointing up; the
+                                                     turn on a click is MainWindow.TurnArrow. -->
+                                                <RotateTransform Angle="{Binding ChevronAngle}" />
+                                            </Path.RenderTransform>
+                                        </Path>
+                                    </Viewbox>
+                                </Grid>
                             </Grid>
-                        </StackPanel>
+                            <!-- The accent line under the heading, fading out to
+                                 the right - see SectionRow.RuleBrush. Outside the
+                                 Strip so it is not part of the click / drag area
+                                 and the hover highlight doesn't cover it. Snapped
+                                 so the 1 px line stays crisp instead of smearing
+                                 over two pixel rows. -->
+                            <Border DockPanel.Dock="Top" Height="1" Margin="0,1,0,2"
+                                    SnapsToDevicePixels="True"
+                                    IsHitTestVisible="False"
+                                    Background="{Binding RuleBrush}" />
+                            <!-- Stands in for the rows of a folded section side by
+                                 side - see SectionRow.FoldedVisibility. A small
+                                 accent pill centred in the column, with the
+                                 heading's fading rule running out from it on both
+                                 sides, so it reads as a deliberate "folded" mark
+                                 in the theme's colours rather than a stray dim
+                                 word in the corner. The left line is the same
+                                 brush mirrored, so it too fades away from the pill. -->
+                            <Grid x:Name="Folded" Margin="0,4,0,4" VerticalAlignment="Center" Visibility="{Binding FoldedVisibility}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Height="1" Margin="4,0,6,0"
+                                        SnapsToDevicePixels="True"
+                                        Background="{Binding RuleBrush}"
+                                        RenderTransformOrigin="0.5,0.5">
+                                    <Border.RenderTransform>
+                                        <ScaleTransform ScaleX="-1" />
+                                    </Border.RenderTransform>
+                                </Border>
+                                <Border Grid.Column="1"
+                                        CornerRadius="11"
+                                        Padding="12,2,12,2"
+                                        BorderThickness="1"
+                                        Background="{DynamicResource Theme.Accent.14}"
+                                        BorderBrush="{DynamicResource Theme.Accent.40}">
+                                    <TextBlock Text="N/A"
+                                               FontSize="{Binding FoldedFontSize}"
+                                               FontWeight="SemiBold"
+                                               Foreground="{Binding FoldedBrush}" />
+                                </Border>
+                                <Border Grid.Column="2" Height="1" Margin="6,0,4,0"
+                                        SnapsToDevicePixels="True"
+                                        Background="{Binding RuleBrush}" />
+                            </Grid>
+                        </DockPanel>
                         <DataTemplate.Triggers>
                             <Trigger SourceName="Strip" Property="IsMouseOver" Value="True">
                                 <Trigger.EnterActions>
@@ -633,6 +953,25 @@
                             </Trigger>
                             <DataTrigger Binding="{Binding IsDragging}" Value="True">
                                 <Setter TargetName="Lifted" Property="Opacity" Value="1" />
+                            </DataTrigger>
+                            <!-- The ring lights up with the hover strip, so the
+                                 arrow answers the pointer like a button. -->
+                            <Trigger SourceName="Strip" Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ArrowRing" Property="Opacity" Value="1" />
+                            </Trigger>
+                            <!-- The N/A stays clear until the rows have faded out
+                                 (0.14 s) and the column has narrowed (0.24 s),
+                                 then fades in. Shown at once, it sat centred in a
+                                 column still shrinking and slid along with it.
+                                 Cleared at once on unfolding, so a quick second
+                                 fold starts from nothing rather than flashing. -->
+                            <DataTrigger Binding="{Binding IsCollapsed}" Value="True">
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard><Storyboard><DoubleAnimationUsingKeyFrames Storyboard.TargetName="Folded" Storyboard.TargetProperty="Opacity"><DiscreteDoubleKeyFrame KeyTime="0:0:0" Value="0" /><DiscreteDoubleKeyFrame KeyTime="0:0:0.4" Value="0" /><EasingDoubleKeyFrame KeyTime="0:0:0.6" Value="1"><EasingDoubleKeyFrame.EasingFunction><CubicEase EasingMode="EaseOut" /></EasingDoubleKeyFrame.EasingFunction></EasingDoubleKeyFrame></DoubleAnimationUsingKeyFrames></Storyboard></BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                                <DataTrigger.ExitActions>
+                                    <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Folded" Storyboard.TargetProperty="Opacity" To="0" Duration="0" /></Storyboard></BeginStoryboard>
+                                </DataTrigger.ExitActions>
                             </DataTrigger>
                         </DataTemplate.Triggers>
                     </DataTemplate>
@@ -849,7 +1188,10 @@
                                                              FontWeight="Bold"
                                                              Fill="{Binding InBarValueBrush}"
                                                              Stroke="{Binding InBarOutlineBrush}"
-                                                             StrokeThickness="3" />
+                                                             StrokeThickness="4" />
+                                            <!-- 4 rather than 3: the outline is drawn half
+                                                 outside the letters, and at 1.5 px the edge of
+                                                 the white digits still ran into a bright fill. -->
                                         </Grid>
                                     </Grid>
                                 </DataTemplate>
@@ -900,9 +1242,10 @@
                                     </Style>
                                 </ContentControl.Style>
                             </ContentControl>
-                            <!-- The worst reading this row has seen. Dim and
-                                 unitless: it is history next to a live number, and
-                                 the value beside it already names the unit. -->
+                            <!-- The worst reading this row has seen. Unitless: the
+                                 value beside it already names the unit. Grey while
+                                 it stayed safe, yellow or red once it went past
+                                 a limit - see MetricRow.PeakBrush. -->
                             <!-- Right-aligned in its side, so the peaks end at the
                                  row's right edge whatever the label side's width. -->
                             <StackPanel Grid.Column="2" Orientation="Horizontal"
@@ -922,13 +1265,23 @@
                                     Background="Transparent"
                                     VerticalAlignment="Center"
                                     ToolTip="{Binding PeakTooltip}">
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                    <!-- A small chart with a dot on its top (or its
-                                         bottom, where low is worse) - see MetricRow.PeakIcon. -->
+                                <!-- On a faint chip of its own, hugging the icon
+                                     and figure at the right of the box - see
+                                     MetricRow.PeakChipBrush. -->
+                                <!-- Hidden with the icon until there is a peak: an
+                                     empty chip would read as a blank field. -->
+                                <Border HorizontalAlignment="Right" CornerRadius="3" Padding="3,0,4,0"
+                                        Visibility="{Binding PeakIconVisibility}"
+                                        Background="{Binding PeakChipBrush}">
+                                <StackPanel Orientation="Horizontal">
+                                    <!-- A lightning bolt, striking up (or down, where
+                                         low is worse) - see MetricRow.PeakIcon.
+                                         In the peak's colour, so it turns with it. -->
                                     <Path Data="{Binding PeakIcon}"
                                           Visibility="{Binding PeakIconVisibility}"
                                           Stroke="{Binding PeakBrush}"
-                                          StrokeThickness="1.1"
+                                          Fill="{Binding PeakBrush}"
+                                          StrokeThickness="1.2"
                                           StrokeLineJoin="Round"
                                           StrokeStartLineCap="Round"
                                           StrokeEndLineCap="Round"
@@ -939,22 +1292,51 @@
                                           VerticalAlignment="Center" />
                                     <TextBlock Text="{Binding Peak}"
                                                VerticalAlignment="Center"
+                                               FontWeight="SemiBold"
                                                Typography.NumeralAlignment="Tabular"
                                                Foreground="{Binding PeakBrush}"
                                                FontSize="{Binding PeakFontSize}" />
                                 </StackPanel>
+                                </Border>
                             </Border>
 
                             <!-- Only present on a row that has something folded
                                  behind it - a sensor list, or rows like FPS's
                                  lows; everything else keeps its full drag area. -->
-                            <TextBlock Text="{Binding Indicator}"
-                                       Visibility="{Binding IndicatorVisibility}"
-                                       Margin="6,0,0,0"
-                                       VerticalAlignment="Center"
-                                       Foreground="{Binding LabelBrush}"
-                                       FontSize="{Binding IndicatorFontSize}"
-                                       ToolTip="{Binding IndicatorTooltip}" />
+                            <!-- The same ringed chevron as the headings' - see
+                                 there. Right while folded, down when open, turning
+                                 between the two. Background on the Grid so the
+                                 whole ring shows the tooltip, not only the stroke. -->
+                            <Grid x:Name="Arrow"
+                                  Visibility="{Binding IndicatorVisibility}"
+                                  Margin="6,0,0,0"
+                                  VerticalAlignment="Center"
+                                  Width="{Binding IndicatorFontSize}" Height="{Binding IndicatorFontSize}"
+                                  Background="Transparent"
+                                  ToolTip="{Binding IndicatorTooltip}"
+                                  RenderTransformOrigin="0.5,0.5">
+                                <Grid.RenderTransform>
+                                    <ScaleTransform />
+                                </Grid.RenderTransform>
+                                <Ellipse x:Name="ArrowRing"
+                                         Fill="{DynamicResource Theme.Accent.14}"
+                                         Stroke="{DynamicResource Theme.Accent.40}"
+                                         StrokeThickness="1" Opacity="0.7" />
+                                <Viewbox>
+                                    <Path x:Name="Chevron" Width="16" Height="16"
+                                          Data="M4,6.5 L8,10.5 L12,6.5"
+                                          Stroke="{Binding AccentBrush}"
+                                          StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          RenderTransformOrigin="0.5,0.5">
+                                        <Path.RenderTransform>
+                                            <!-- Bound, as on the headings - see MainWindow.TurnArrow. -->
+                                            <RotateTransform Angle="{Binding ChevronAngle}" />
+                                        </Path.RenderTransform>
+                                    </Path>
+                                </Viewbox>
+                            </Grid>
                             </StackPanel>
                         </Grid>
                         <DataTemplate.Triggers>
@@ -975,6 +1357,10 @@
                             <DataTrigger Binding="{Binding CanExpand}" Value="True">
                                 <Setter TargetName="Strip" Property="Cursor" Value="Hand" />
                             </DataTrigger>
+                            <!-- Lit with the hover strip, as on the headings. -->
+                            <Trigger SourceName="Strip" Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ArrowRing" Property="Opacity" Value="1" />
+                            </Trigger>
                         </DataTemplate.Triggers>
                     </DataTemplate>
 
@@ -995,10 +1381,18 @@
                             <Border x:Name="Hover" Grid.ColumnSpan="2" Margin="-5,-1,-4,-1"
                                     Style="{StaticResource RowHover}" />
 
+                            <!-- The list's guide line: one slice per line, run
+                                 over the 1 px gaps above and below so the slices
+                                 join into one line down the whole list - see
+                                 DetailRow.GuideBrush. -->
+                            <Border Width="1.5" HorizontalAlignment="Left" Margin="-9,-1,0,-1"
+                                    Background="{Binding GuideBrush}" IsHitTestVisible="False" />
+
                             <TextBlock Grid.Column="0"
                                        Text="{Binding Label}"
                                        TextTrimming="CharacterEllipsis"
                                        MaxWidth="320"
+                                       VerticalAlignment="Center"
                                        Foreground="{Binding LabelBrush}"
                                        FontSize="{Binding FontSize}" />
 
@@ -1014,6 +1408,8 @@
                                        Margin="8,0,0,0"
                                        Typography.NumeralAlignment="Tabular"
                                        TextAlignment="Right"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
                                        Foreground="{Binding ValueBrush}"
                                        FontSize="{Binding FontSize}" />
                         </Grid>

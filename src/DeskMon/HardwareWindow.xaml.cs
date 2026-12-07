@@ -205,8 +205,20 @@ public partial class HardwareWindow : PanelWindow
 
         _rows.Clear();
 
+        // --- Summary -------------------------------------------------------
+        // The whole machine in three lines and one verdict, above the groups:
+        // the window was a long list that had to be read to the end to know
+        // whether anything in it was wrong. Its verdict is counted from the
+        // rows below (see RefreshSummary), so it can't disagree with them.
+        string? memorySize = info.MemoryTotal?.Split(" in ")[0];
+        var (osShort, _) = SplitFirst(info.OperatingSystem);
+        _summaryTitle = Environment.MachineName;
+        _summarySpec = Words(ShortChip(info.Cpu), ShortChip(info.Gpu), memorySize is null ? null : $"{memorySize} RAM");
+        _summaryOs = Words(osShort, info.UpSince is null ? null : $"up since {info.UpSince}");
+        _rows.Add(new InfoRow(RowKind.Summary, _theme, _settings));
+
         // --- Processor & graphics ------------------------------------------
-        AddGroup("PROCESSOR & GRAPHICS");
+        AddGroup("PROCESSOR & GRAPHICS", GroupIcons.Chip);
 
         // The hardware-error count is the CPU's status - the one check that
         // says whether it is stable; the power plan and Intel's microcode
@@ -260,7 +272,7 @@ public partial class HardwareWindow : PanelWindow
         }
 
         // --- Memory & storage ----------------------------------------------
-        AddGroup("MEMORY & STORAGE");
+        AddGroup("MEMORY & STORAGE", GroupIcons.Storage);
         AddMemory(info);
 
         // A drive's health is its status: the one line in this window that
@@ -272,14 +284,15 @@ public partial class HardwareWindow : PanelWindow
             var health = DriveStatus(drive);
             AddItem(Item(firstDrive ? "Storage" : string.Empty, name, null, BrandLogos.ForStorage(drive.Text),
                          detail: Words(rest, HealthExtras(drive.Health)),
-                         full: Lines(rest))
+                         full: Lines(rest, drive.Space),
+                         usage: drive.SpaceUsed, usageText: drive.Space)
                         .WithStatus(health),
                     new[] { health });
             firstDrive = false;
         }
 
         // --- Board & Windows -----------------------------------------------
-        AddGroup("BOARD & WINDOWS");
+        AddGroup("BOARD & WINDOWS", GroupIcons.Board);
 
         // The board by its product alone when its maker's logo is there to
         // say who made it - "ASUSTeK COMPUTER INC." before every name was
@@ -366,8 +379,8 @@ public partial class HardwareWindow : PanelWindow
         // they read as a checklist rather than as facts about Windows.
         if (info.GamingChecks.Count > 0)
         {
-            AddGroup("GAMING");
-            _rows.Add(TogglesRow(info.GamingChecks));
+            AddGroup("GAMING", GroupIcons.Gaming);
+            _rows.Add(TogglesRow(info.GamingChecks, info.AntiCheat));
             foreach (var check in info.GamingChecks.Where(c => c.Level >= SystemInfo.Condition.Warning))
                 _rows.Add(NoteRow(check, underItem: true));
         }
@@ -386,7 +399,7 @@ public partial class HardwareWindow : PanelWindow
         {
             // Inside the loop, so a PC with no adapter found gets no empty heading.
             if (firstAdapter)
-                AddGroup("NETWORK");
+                AddGroup("NETWORK", GroupIcons.Network);
 
             var (name, rest) = SplitFirst(adapter.Description);
             var linkCheck = adapter.Connected && link < info.NetworkChecks.Count ? info.NetworkChecks[link++] : null;
@@ -412,8 +425,10 @@ public partial class HardwareWindow : PanelWindow
             bool firstRegion = true;
             foreach (var (region, _) in NetworkCheck.Regions)
             {
+                // Not counted in the summary: a far region coming out slow is
+                // geography, not something wrong with this PC.
                 var row = Item(firstRegion ? "Regions" : string.Empty, region, null, null, detail: null, full: new List<string>(),
-                               about: "Where game servers are often hosted, and how far away this one is")
+                               about: "Where game servers are often hosted, and how far away this one is", counted: false)
                           .WithStatus(Checking($"Measuring the way to {region}…"));
                 AddItem(row, Array.Empty<SystemInfo.Check>());
                 _regionRows.Add(row);
@@ -428,13 +443,14 @@ public partial class HardwareWindow : PanelWindow
         // too, which is handy when asking someone for help.
         if (missing.Count > 0)
         {
-            AddGroup("NEEDS INSTALLING", warning: true);
+            AddGroup("NEEDS INSTALLING", GroupIcons.Install, warning: true);
             foreach (var item in missing)
                 _rows.Add(NoteRow(new SystemInfo.Check($"{item.Name} - {item.Effect}. Install: {item.Install}", SystemInfo.Condition.Warning),
                                   underItem: false, copy: true));
         }
 
         MarkGroupEnds();
+        RefreshSummary();
         Rows.Items.Refresh();
         RowsScroller.ScrollToTop();
 
@@ -515,8 +531,36 @@ public partial class HardwareWindow : PanelWindow
     {
         for (int i = 0; i < _regionRows.Count && i < checks.Count; i++)
             if (SetStatus(_regionRows[i], checks[i], generation, redraw: false) is { } done)
-                _regionRows[i] = done;
+            {
+                // Coloured by distance here, in the window alone, after
+                // SetStatus: given to SetStatus as a warning or problem, a far
+                // region would get a note and count against the PC in the
+                // summary - and 110 ms to another continent is the ocean, not
+                // a fault (see NetworkCheck.RegionAsync).
+                var shown = RegionColour(checks[i]) is { } colour ? done.WithStatus(colour, colourGood: true) : done;
+                if (shown != done && _rows.IndexOf(done) is var at and >= 0)
+                    _rows[at] = shown;
+                _regionRows[i] = shown;
+            }
         RedrawRows(generation);
+    }
+
+    /// <summary>
+    /// A region's time as green, yellow or red: under 50 ms plays well in any
+    /// game, up to 100 ms is fine for most but felt in shooters, and past it
+    /// the lag is plain. Null for "No answer", which stays grey.
+    /// </summary>
+    private static SystemInfo.Check? RegionColour(SystemInfo.Check check)
+    {
+        var ms = Regex.Match(check.ShortText, @"^(\d+) ms$");
+        if (!ms.Success)
+            return null;
+
+        int time = int.Parse(ms.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var level = time < 50 ? SystemInfo.Condition.Good
+                  : time < 100 ? SystemInfo.Condition.Warning
+                  : SystemInfo.Condition.Bad;
+        return check with { Level = level };
     }
 
     /// <summary>The rows drawn again after a batch of SetStatus - all at once, as each redraw rebuilds the whole list.</summary>
@@ -557,14 +601,16 @@ public partial class HardwareWindow : PanelWindow
 
             AddItem(Item("Memory", name, info.MemoryTotal, BrandLogos.ForMemory(module),
                          detail: Words(speed, checkWords),
-                         full: Lines(module, checkLines))
+                         full: Lines(module, checkLines, info.MemoryInUse),
+                         usage: info.MemoryUsed, usageText: info.MemoryInUse)
                         .WithStatus(main),
                     info.MemoryChecks);
             return;
         }
 
         AddItem(Item("Memory", total, info.MemoryTotal, null,
-                     detail: Words(checkWords), full: Lines(checkLines))
+                     detail: Words(checkWords), full: Lines(checkLines, info.MemoryInUse),
+                     usage: info.MemoryUsed, usageText: info.MemoryInUse)
                     .WithStatus(main),
                 info.MemoryChecks);
         foreach (string module in info.MemoryModules)
@@ -657,8 +703,10 @@ public partial class HardwareWindow : PanelWindow
             done.AttachedNote = note;
         }
 
-        // A note put in or taken out moves where a group ends.
+        // A note put in or taken out moves where a group ends - and an
+        // answer coming in can change the summary's verdict.
         MarkGroupEnds();
+        RefreshSummary();
         if (redraw)
             Rows.Items.Refresh();
         return done;
@@ -687,13 +735,94 @@ public partial class HardwareWindow : PanelWindow
     /// </summary>
     private void MarkGroupEnds()
     {
+        // Each row also takes its group's warning flag, so the whole card of
+        // the "needs installing" group is tinted, not only its heading - and
+        // a row moved by a late note still lands in the right card.
+        bool warning = false;
         for (int i = 0; i < _rows.Count; i++)
+        {
+            if (_rows[i].Kind == RowKind.Heading)
+                warning = _rows[i].IsWarningGroup;
+            _rows[i].CardWarning = warning;
             _rows[i].LastInGroup = i + 1 == _rows.Count || _rows[i + 1].Kind == RowKind.Heading;
+        }
     }
 
     /// <summary>Starts a group of rows under a heading - see InfoRow.Heading.</summary>
-    private void AddGroup(string heading, bool warning = false)
-        => _rows.Add(InfoRow.Heading(heading, _theme, _settings, first: _rows.Count == 0, warning));
+    private void AddGroup(string heading, Geometry icon, bool warning = false)
+        => _rows.Add(InfoRow.Heading(heading, icon, _theme, _settings, warning));
+
+    // The summary card's three lines, kept from the load so RefreshSummary
+    // can rebuild the card when only its verdict changes.
+    private string? _summaryTitle, _summarySpec, _summaryOs;
+
+    /// <summary>
+    /// The summary card again, its verdict counted from the rows as they now
+    /// stand. Counted from the notes rather than the items' own statuses:
+    /// every warning or problem in the window gets a note, but not every one
+    /// is its item's status (the CPU's power plan sits in its detail line),
+    /// and counting statuses called a PC with a yellow note "All good".
+    /// A new row each time, as the rows are static once built - see InfoRow.
+    /// </summary>
+    private void RefreshSummary()
+    {
+        if (_rows.Count == 0 || _rows[0].Kind != RowKind.Summary)
+            return;
+
+        int good = 0, pending = 0;
+        var warnings = new List<string>();
+        var problems = new List<string>();
+        foreach (var row in _rows)
+        {
+            switch (row.Kind)
+            {
+                case RowKind.Item when row.Counted && row.IsPending:
+                    pending++;
+                    break;
+                case RowKind.Item when row.Counted && row.StatusLevel == SystemInfo.Condition.Good:
+                    good++;
+                    break;
+                case RowKind.Toggles:
+                    good += row.Toggles.Count(t => t.Level == SystemInfo.Condition.Good);
+                    break;
+                case RowKind.Note when row.StatusLevel == SystemInfo.Condition.Bad:
+                    problems.Add(row.Name);
+                    break;
+                case RowKind.Note when row.StatusLevel == SystemInfo.Condition.Warning:
+                    warnings.Add(row.Name);
+                    break;
+            }
+        }
+
+        // The worst news first: one problem outweighs any number of warnings.
+        // "Checking…" only while nothing bad is known yet - a problem already
+        // found won't be undone by an update answer still on its way.
+        var verdict = problems.Count > 0
+                ? new SystemInfo.Check("Problems found", SystemInfo.Condition.Bad, problems.Count == 1 ? "1 problem" : $"{problems.Count} problems")
+            : warnings.Count > 0
+                ? new SystemInfo.Check("Worth a look", SystemInfo.Condition.Warning, $"{warnings.Count} to check")
+            : pending > 0
+                ? new SystemInfo.Check("Still checking", SystemInfo.Condition.Unknown, "Checking…")
+                : new SystemInfo.Check("Nothing wrong found", SystemInfo.Condition.Good, "All good");
+
+        var counts = new List<string> { $"{good} passed" };
+        if (warnings.Count > 0) counts.Add($"{warnings.Count} to check");
+        if (problems.Count > 0) counts.Add(problems.Count == 1 ? "1 problem" : $"{problems.Count} problems");
+        if (pending > 0) counts.Add($"{pending} still checking");
+
+        _rows[0] = new InfoRow(RowKind.Summary, _theme, _settings)
+        {
+            Caption = "THIS PC",
+            Name = _summaryTitle ?? "This PC",
+            FullName = _summaryTitle ?? "This PC",
+            SummarySpec = _summarySpec,
+            SummaryOs = _summaryOs,
+            Detail = string.Join(Separator, counts),
+            // The pill's card lists what the verdict is made of, so the reader
+            // knows which rows to scroll to without reading them all.
+            FullLines = problems.Concat(warnings).ToList(),
+        }.WithStatus(verdict);
+    }
 
     /// <summary>
     /// One item. <paramref name="name"/> is what the row shows; <paramref name="fullName"/>,
@@ -701,7 +830,8 @@ public partial class HardwareWindow : PanelWindow
     /// with <paramref name="full"/> - the long forms of the detail and checks.
     /// </summary>
     private InfoRow Item(string label, string? name, string? fullName, BrandLogos.Logo? logo,
-                         string? detail, List<string> full, bool dim = false, string? about = null)
+                         string? detail, List<string> full, bool dim = false, string? about = null,
+                         double? usage = null, string? usageText = null, bool counted = true)
     {
         // A second screen or drive leaves its label empty, as the first says
         // it for the eye - its card still has to say what it is.
@@ -720,6 +850,9 @@ public partial class HardwareWindow : PanelWindow
             FullLines = full,
             LogoShape = logo?.Shape,
             LogoFill = logo is null ? null : logo.Fill ?? _theme.NotesText,
+            UsageFraction = usage,
+            UsageText = usageText,
+            Counted = counted,
         };
     }
 
@@ -740,14 +873,28 @@ public partial class HardwareWindow : PanelWindow
             NoteIndent = underItem,
         }.WithStatus(check);
 
-    /// <summary>The gaming checks as ticks, two to a line, each with its full sentence as the tooltip.</summary>
-    private InfoRow TogglesRow(IReadOnlyList<SystemInfo.Check> checks)
-        => new(RowKind.Toggles, _theme, _settings)
+    /// <summary>
+    /// The gaming checks as tiles, two to a line, each with its full sentence
+    /// as the tooltip - under a header that says how many are set for gaming,
+    /// a bar with one segment per check, and whether anti-cheat will start.
+    /// The anti-cheat verdict rides as the row's status, so its badge gets
+    /// the same colours and card as every other status in the window.
+    /// </summary>
+    private InfoRow TogglesRow(IReadOnlyList<SystemInfo.Check> checks, SystemInfo.Check? antiCheat)
+    {
+        var toggles = checks.Select(c => new Toggle(c, _theme)).ToList();
+        int ready = checks.Count(c => c.Level == SystemInfo.Condition.Good);
+        return new InfoRow(RowKind.Toggles, _theme, _settings)
         {
+            Caption = "GAMING",
+            Name = "Anti-cheat",
+            FullName = "Anti-cheat",
+            Detail = $"{ready} of {checks.Count} set for gaming",
             LogoShape = BrandLogos.Gaming.Shape,
             LogoFill = _theme.Label,
-            Toggles = checks.Select(c => new Toggle(c, _theme)).ToList(),
-        };
+            Toggles = toggles,
+        }.WithStatus(antiCheat);
+    }
 
     /// <summary>A "Checking…" status, with what is being asked as its tooltip.</summary>
     private static SystemInfo.Check Checking(string what)
@@ -980,6 +1127,14 @@ public partial class HardwareWindow : PanelWindow
         {
             switch (row.Kind)
             {
+                // The verdict first, as in the window - whoever reads a pasted
+                // spec wants to know at once whether something is wrong.
+                case RowKind.Summary:
+                    text.AppendLine($"{row.Name}  -  {row.StatusText}");
+                    if (row.Detail is not null)
+                        text.AppendLine(row.Detail);
+                    break;
+
                 // A heading as a blank line and the heading alone, so the
                 // pasted text keeps the same groups as the window.
                 case RowKind.Heading:
@@ -995,6 +1150,10 @@ public partial class HardwareWindow : PanelWindow
                     break;
 
                 case RowKind.Toggles:
+                    // The header's two answers first, as the window shows them.
+                    text.AppendLine($"{string.Empty,-14}{row.Detail}");
+                    if (row.StatusFull is not null)
+                        text.AppendLine($"{string.Empty,-14}{row.StatusFull}");
                     foreach (var toggle in row.Toggles)
                         text.AppendLine($"{string.Empty,-14}{toggle.Full}");
                     break;
@@ -1075,7 +1234,29 @@ public partial class HardwareWindow : PanelWindow
 
     // --- Rows ---------------------------------------------------------------
 
-    private enum RowKind { Heading, Item, Note, Toggles }
+    private enum RowKind { Summary, Heading, Item, Note, Toggles }
+
+    /// <summary>
+    /// The small icons by the group headings, drawn as strokes on a 12 px
+    /// square like the status marks, so they stay crisp at any font size and
+    /// take the theme's colour. Frozen: every load shares them.
+    /// </summary>
+    private static class GroupIcons
+    {
+        public static readonly Geometry Chip = Make("M3,3 H9 V9 H3 Z M5,1 V3 M7,1 V3 M5,9 V11 M7,9 V11 M1,5 H3 M1,7 H3 M9,5 H11 M9,7 H11");
+        public static readonly Geometry Storage = Make("M2,3 A4,1.5 0 1 0 10,3 A4,1.5 0 1 0 2,3 M2,3 V9 A4,1.5 0 0 0 10,9 V3 M2,6 A4,1.5 0 0 0 10,6");
+        public static readonly Geometry Board = Make("M1.5,2 H10.5 V10 H1.5 Z M1.5,4.5 H10.5 M3,3.2 H3.1 M4.5,3.2 H4.6");
+        public static readonly Geometry Gaming = Make("M3.5,3.5 H8.5 A2.5,2.5 0 0 1 10.5,8.5 L9.5,9.5 L7.5,8 H4.5 L2.5,9.5 L1.5,8.5 A2.5,2.5 0 0 1 3.5,3.5 Z M3,6 H5 M4,5 V7 M8,5.6 V5.7 M8,6.8 V6.9");
+        public static readonly Geometry Network = Make("M1,6 A5,5 0 0 1 11,6 A5,5 0 0 1 1,6 M1,6 H11 M6,1 A2.5,5 0 0 0 6,11 A2.5,5 0 0 0 6,1");
+        public static readonly Geometry Install = Make("M6,1.5 V7.5 M3.5,5 L6,7.5 L8.5,5 M2,10 H10");
+
+        private static Geometry Make(string data)
+        {
+            var geometry = Geometry.Parse(data);
+            geometry.Freeze();
+            return geometry;
+        }
+    }
 
     /// <summary>
     /// The mark beside a status: a tick, "!", a cross or a dash, on a faint
@@ -1130,6 +1311,19 @@ public partial class HardwareWindow : PanelWindow
         {
             Text = check.ShortText;
             Full = check.Text;
+            Level = check.Level;
+            Effect = check.Effect;
+
+            // The tile in its level's colour, faint, only when it needs a
+            // look - a wall of green tiles would make the one yellow one
+            // harder to find, not easier.
+            TileBackground = check.Level >= SystemInfo.Condition.Warning
+                ? Tint(LevelBrush(theme, check.Level), 0x1A)
+                : theme.Shade(0x0A);
+            TileBorder = check.Level >= SystemInfo.Condition.Warning
+                ? Tint(LevelBrush(theme, check.Level), 0x55)
+                : theme.Shade(0x14);
+            EffectBrush = theme.Label;
             Mark = StatusMarks.For(check.Level);
             MarkBrush = LevelBrush(theme, check.Level);
 
@@ -1143,6 +1337,20 @@ public partial class HardwareWindow : PanelWindow
 
         public string Text { get; }
         public string Full { get; }
+
+        /// <summary>For the summary's count of passed checks, and the header's segment bar.</summary>
+        public SystemInfo.Condition Level { get; }
+
+        /// <summary>What it does for a game, in the tile's second line.</summary>
+        public string? Effect { get; }
+        public Visibility EffectVisibility => Effect is null ? Visibility.Collapsed : Visibility.Visible;
+        public Brush EffectBrush { get; }
+        public double EffectFontSize => Math.Max(8, UiTheme.PanelFontSize - 1.5);
+        public Brush TileBackground { get; }
+        public Brush TileBorder { get; }
+
+        /// <summary>The header bar's segment: the level's colour, or a faint grey for a setting with no right answer.</summary>
+        public Brush SegmentBrush => Level == SystemInfo.Condition.Unknown ? MarkTint : MarkBrush;
         public object Tip { get; }
         public Geometry Mark { get; }
         public Brush MarkBrush { get; }
@@ -1179,16 +1387,21 @@ public partial class HardwareWindow : PanelWindow
         /// section colour like the widget's headings - or the warning colour,
         /// for the group that lists what is missing.
         /// </summary>
-        public static InfoRow Heading(string text, UiTheme theme, AppSettings settings, bool first, bool warning = false)
+        public static InfoRow Heading(string text, Geometry icon, UiTheme theme, AppSettings settings, bool warning = false)
             => new(RowKind.Heading, theme, settings)
             {
                 Name = text,
+                HeadingIcon = icon,
+                IsWarningGroup = warning,
                 LabelBrush = warning ? theme.Warn : theme.Section,
-                RowMargin = new Thickness(0, first ? 2 : 14, 0, 2),
+                // The gap goes between the cards now, so a little less than
+                // when the heading's line alone kept the groups apart.
+                RowMargin = new Thickness(0, 10, 0, 0),
             };
 
         public RowKind Kind { get; }
 
+        public Visibility SummaryVisibility => Kind == RowKind.Summary ? Visibility.Visible : Visibility.Collapsed;
         public Visibility HeadingVisibility => Kind == RowKind.Heading ? Visibility.Visible : Visibility.Collapsed;
         public Visibility ItemVisibility => Kind == RowKind.Item ? Visibility.Visible : Visibility.Collapsed;
         public Visibility NoteVisibility => Kind == RowKind.Note ? Visibility.Visible : Visibility.Collapsed;
@@ -1200,6 +1413,84 @@ public partial class HardwareWindow : PanelWindow
         /// <summary>No rule under the last row of a group - see MarkGroupEnds.</summary>
         public bool LastInGroup { get; set; }
         public Thickness RuleThickness => new(0, 0, 0, LastInGroup ? 0 : 1);
+
+        // --- The group cards ----------------------------------------------
+        // Each group as one rounded card. The list is flat, one row after
+        // another, so there is no element to draw a card round a group: each
+        // row draws its own slice of it instead - the heading the top with
+        // its rounded corners, the last row the bottom, the rows between only
+        // the sides - and the slices meet edge to edge into one card.
+
+        /// <summary>Set on the "needs installing" heading; MarkGroupEnds hands it on to its rows as CardWarning.</summary>
+        public bool IsWarningGroup { get; init; }
+        public bool CardWarning { get; set; }
+
+        /// <summary>The heading's icon, in a small accent tile before its name.</summary>
+        public Geometry? HeadingIcon { get; init; }
+        public Brush HeadingIconTile => CardWarning ? Tint(_theme.Warn, 0x2E) : _theme.AccentAt(0x2E);
+        public Brush HeadingIconBrush => CardWarning ? _theme.Warn : _theme.Accent;
+
+        // Faint enough that the rows' own rules and the notes' tints still
+        // read on top; the summary a step stronger and in the accent, as the
+        // one card that speaks for the whole window.
+        public Brush CardBackground => Kind == RowKind.Summary ? _theme.AccentAt(0x14)
+                                     : CardWarning ? Tint(_theme.Warn, 0x10)
+                                     : _theme.Shade(0x08);
+        public Brush CardBorderBrush => Kind == RowKind.Summary ? _theme.AccentAt(0x4D)
+                                      : CardWarning ? Tint(_theme.Warn, 0x40)
+                                      : _theme.Shade(0x14);
+
+        private bool CardTop => Kind is RowKind.Heading or RowKind.Summary;
+        private bool CardBottom => LastInGroup || Kind == RowKind.Summary;
+        private const double CardRadius = 8;
+
+        public CornerRadius CardCorners => new(CardTop ? CardRadius : 0, CardTop ? CardRadius : 0,
+                                               CardBottom ? CardRadius : 0, CardBottom ? CardRadius : 0);
+        public Thickness CardBorder => new(1, CardTop ? 1 : 0, 1, CardBottom ? 1 : 0);
+        public Thickness CardPadding => Kind switch
+        {
+            RowKind.Summary => new Thickness(12, 10, 12, 10),
+            RowKind.Heading => new Thickness(10, 8, 10, 3),
+            _ => new Thickness(10, 0, 10, LastInGroup ? 6 : 0),
+        };
+
+        // --- The summary card ---------------------------------------------
+        // Name is the PC's name, Detail the counts line, the status the
+        // verdict pill - see RefreshSummary.
+        public string? SummarySpec { get; init; }
+        public string? SummaryOs { get; init; }
+        public double SummaryTitleSize => UiTheme.PanelFontSize + 3;
+        public Brush SummaryText => _theme.NotesText;
+        public Brush SummaryBadge => _theme.AccentAt(0x26);
+        public Brush SummaryIcon => _theme.Accent;
+
+        /// <summary>The chip, as on the loading screen and the banner - this window's own motif.</summary>
+        public Geometry SummaryIconShape => GroupIcons.Chip;
+
+        // --- Usage bar ----------------------------------------------------
+        // How full a drive or the RAM is, under its detail line. A snapshot
+        // from when the window opened, as everything else here is.
+
+        public double? UsageFraction { get; init; }
+        public string? UsageText { get; init; }
+        public Visibility UsageVisibility => UsageFraction is null ? Visibility.Collapsed : Visibility.Visible;
+
+        // Two star columns, filled and empty: the bar keeps its proportion at
+        // any window width without code measuring it.
+        public GridLength UsageFill => new(Math.Clamp(UsageFraction ?? 0, 0.001, 1), GridUnitType.Star);
+        public GridLength UsageRest => new(Math.Clamp(1 - (UsageFraction ?? 0), 0.001, 1), GridUnitType.Star);
+        public Brush UsageTrack => _theme.BarTrack;
+
+        /// <summary>The accent while there is room, then the widget's warning and critical colours, so a full drive stands out like a full bar there.</summary>
+        public Brush UsageBrush => UsageFraction switch
+        {
+            >= 0.9 => _theme.Crit,
+            >= 0.8 => _theme.Warn,
+            _ => _theme.Accent,
+        };
+
+        /// <summary>False for rows the summary should not count - the far-away regions.</summary>
+        public bool Counted { get; init; } = true;
 
         /// <summary>A step under the rows' size, like the widget's section headings.</summary>
         public double HeadingFontSize => Math.Max(8, UiTheme.PanelFontSize - 1.5);
@@ -1291,6 +1582,12 @@ public partial class HardwareWindow : PanelWindow
         public Brush? StatusTextBrush { get; private set; }
         public Visibility StatusVisibility => StatusText is null ? Visibility.Collapsed : Visibility.Visible;
 
+        /// <summary>For the summary's counts - see RefreshSummary.</summary>
+        public SystemInfo.Condition StatusLevel { get; private set; }
+
+        /// <summary>Still waiting on an answer: the words Checking makes.</summary>
+        public bool IsPending => StatusText is "Checking…" or "Measuring…";
+
         /// <summary>The ping-again button, on the ping test's row once it has an answer - see SetStatus.</summary>
         public Visibility RetryVisibility { get; private set; } = Visibility.Collapsed;
 
@@ -1316,7 +1613,8 @@ public partial class HardwareWindow : PanelWindow
         /// while all is well and in the level's colour when it isn't, so a
         /// problem stands out without every green word shouting.
         /// </summary>
-        public InfoRow WithStatus(SystemInfo.Check? status, bool pingAgain = false)
+        /// <param name="colourGood">The word green too when all is well - for the regions, where the three colours side by side are the point.</param>
+        public InfoRow WithStatus(SystemInfo.Check? status, bool pingAgain = false, bool colourGood = false)
         {
             var copy = (InfoRow)MemberwiseClone();
             copy.AttachedNote = null;
@@ -1324,17 +1622,19 @@ public partial class HardwareWindow : PanelWindow
             if (status is null)
             {
                 copy.StatusText = copy.StatusFull = null;
+                copy.StatusLevel = SystemInfo.Condition.Unknown;
                 return copy;
             }
 
             var brush = LevelBrush(_theme, status.Level);
+            copy.StatusLevel = status.Level;
             copy.StatusText = status.ShortText;
             copy.StatusFull = status.Text;
             copy.StatusMark = StatusMarks.For(status.Level);
             copy.StatusBrush = brush;
             copy.StatusTint = Tint(brush, 0x33);
             copy.NoteTint = Tint(brush, 0x22);
-            copy.StatusTextBrush = status.Level >= SystemInfo.Condition.Warning ? brush
+            copy.StatusTextBrush = status.Level >= SystemInfo.Condition.Warning || (colourGood && status.Level == SystemInfo.Condition.Good) ? brush
                                  : status.Level == SystemInfo.Condition.Good ? _theme.NotesText
                                  : _theme.Label;
             return copy;

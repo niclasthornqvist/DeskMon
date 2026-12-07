@@ -75,7 +75,10 @@ public partial class MainWindow
 
     private void ToggleMetric(MetricRow row)
     {
-        row.IsExpanded = !row.IsExpanded;
+        // As ToggleSection: a pending fade is finished first, and the flag
+        // flips before the fade so the arrow turns on the click.
+        FinishPendingFold();
+        TurnArrow(row, () => row.IsExpanded = !row.IsExpanded, () => row.ChevronAngle);
 
         _settings.ExpandedMetrics.RemoveAll(
             key => string.Equals(key, row.Key, StringComparison.OrdinalIgnoreCase));
@@ -84,7 +87,23 @@ public partial class MainWindow
             _settings.ExpandedMetrics.Add(row.Key);
 
         _settings.Save();
-        RefreshVisibleItems();
+
+        // The rows under this one fade out before they go and cascade in
+        // when they come back - see FadeOutThen and FadeIn.
+        var details = _allItems.Where(entry => entry.DetailOf == row).Select(entry => entry.Item).ToList();
+        if (row.IsExpanded)
+        {
+            // Faded before they are shown where they already have a container
+            // (side by side, kept as spares), so the re-fit can't paint them
+            // at full strength first; the rest once they are drawn.
+            var notYet = FadeIn(details);
+            RefreshVisibleItems();
+            FadeIn(notYet);
+        }
+        else
+        {
+            FadeOutThen(details, () => RefreshVisibleItems());
+        }
     }
 
     // --- Context menu -----------------------------------------------------

@@ -53,6 +53,8 @@ public partial class VersionsWindow : PanelWindow
         {
             if (IsVisible && _themeStale)
                 Retheme();
+            if (IsVisible)
+                ApplyDeveloperBadge();
         };
         RestorePlacement(_settings.VersionsLeft, _settings.VersionsTop,
                          _settings.VersionsWidth, _settings.VersionsHeight);
@@ -121,11 +123,9 @@ public partial class VersionsWindow : PanelWindow
             if (first)
                 Fill();
 
-            // A thin line between days, so where one day's changes end and the
-            // next date starts reads at a glance, folded or not.
-            if (!first)
-                History.Children.Add(new Border { Height = 1, Background = _theme.Separator, Margin = new Thickness(0, 2, 0, 2) });
-
+            // No rule between days any more: with the releases off their
+            // shaded cards, the day headings alone mark where a day starts,
+            // and a line under every one was one more stroke in a busy list.
             History.Children.Add(DayHeading(day.Key, releases, body, Fill));
             History.Children.Add(body);
             first = false;
@@ -204,7 +204,8 @@ public partial class VersionsWindow : PanelWindow
     /// <summary>
     /// The widget's row hover (MainWindow's RowHover), for a day heading: the
     /// same faint strip, faded in quickly and out a little slower, so it is
-    /// plain which day a click folds. Behind the text; its colour by
+    /// plain which day a click folds. Also on a change with details, where
+    /// it shows the line has a tooltip. Behind the text; its colour by
     /// reference, so it follows the theme.
     /// </summary>
     private static Border HoverStrip(FrameworkElement owner)
@@ -299,12 +300,16 @@ public partial class VersionsWindow : PanelWindow
     }
 
     /// <summary>
-    /// One release as a card: its number at the top, then its changes under a
-    /// heading per area, in the order the changelog first names each, fixes
-    /// last. It used to be one list in the order the lines were written, with
-    /// the number in a column of its own beside it: a release of twenty-odd
+    /// One release: its number at the top, then its changes under a heading
+    /// per area, in the order the changelog first names each, fixes last. It
+    /// used to be one list in the order the lines were written, with the
+    /// number in a column of its own beside it: a release of twenty-odd
     /// changes had to be read through to find what touched one window, and
     /// the column took width the text needed. The running version says so.
+    ///
+    /// On a shaded card, so where one release ends and the next begins reads
+    /// at a glance. The areas inside it are marked by their headings - see
+    /// AreaHeading - not by more boxes.
     /// </summary>
     private UIElement ReleaseBlock(Changelog.Release release, bool isCurrent)
     {
@@ -317,32 +322,38 @@ public partial class VersionsWindow : PanelWindow
                                     .OrderBy(group => group.Key == FixesArea ? 1 : 0)
                                     .ToList();
 
+        bool firstArea = true;
         foreach (var group in groups)
         {
             // Lines naming no area need a heading only among groups that have one.
             if (group.Key.Length > 0 || groups.Count > 1)
-                content.Children.Add(AreaHeading(group.Key.Length > 0 ? group.Key : "General"));
+                content.Children.Add(AreaHeading(group.Key.Length > 0 ? group.Key : "General", firstArea));
             foreach (var change in group)
                 content.Children.Add(ChangeLine(change));
+            firstArea = false;
         }
 
         return new Border
         {
             Background = _theme.Shade(0x0A),
             CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(12, 9, 12, 8),
+            Padding = new Thickness(12, 9, 12, 10),
             Margin = new Thickness(4, 3, 4, 6),
             Child = content,
         };
     }
 
-    /// <summary>The number large in the accent while it is the one running, "running" beside it, and how many changes at the far end.</summary>
+    /// <summary>
+    /// The number large in the accent while it is the one running, with
+    /// "running" beside it. The count of changes that sat at the far end is
+    /// gone: the lines are right below it, and a figure nobody acts on was
+    /// just more to read past.
+    /// </summary>
     private UIElement ReleaseHeading(Changelog.Release release, bool isCurrent)
     {
         var heading = new Grid { Margin = new Thickness(0, 0, 0, 2) };
         heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         heading.Children.Add(new TextBlock
         {
@@ -370,40 +381,75 @@ public partial class VersionsWindow : PanelWindow
             heading.Children.Add(running);
         }
 
-        int count = release.Changes.Length;
-        var changes = new TextBlock
-        {
-            Text = count == 1 ? "1 change" : $"{count.ToString(CultureInfo.InvariantCulture)} changes",
-            Foreground = _theme.Header,
-            FontSize = SmallFontSize,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        Grid.SetColumn(changes, 2);
-        heading.Children.Add(changes);
-
         return heading;
     }
 
-    /// <summary>In small capitals like the cards' captions, so the headings read as signposts and not as more text.</summary>
-    private TextBlock AreaHeading(string area) => new()
+    /// <summary>
+    /// An area's heading, drawn like the widget's own section headings: a
+    /// short bar in the accent gradient, the name in capitals, and a fading
+    /// accent line running out to the right. Plain small capitals alone read
+    /// as just another line of text, so a release's areas ran together;
+    /// the bar and the line mark where each one starts. More room above all
+    /// but the first, which already sits under the version number.
+    /// </summary>
+    private UIElement AreaHeading(string area, bool first)
     {
-        Text = area.ToUpperInvariant(),
-        Foreground = _theme.Section,
-        FontWeight = FontWeights.SemiBold,
-        FontSize = SmallFontSize,
-        Margin = new Thickness(0, 9, 0, 3),
-    };
+        var row = new Grid { Margin = new Thickness(0, first ? 8 : 16, 0, 5) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        double size = SmallFontSize + 1;
+        row.Children.Add(new Border
+        {
+            Width = 3,
+            Height = Math.Round(size * 1.2),
+            CornerRadius = new CornerRadius(1.5),
+            Background = _theme.SectionAccent,
+            Margin = new Thickness(0, 0, 7, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+
+        var name = new TextBlock
+        {
+            Text = area.ToUpperInvariant(),
+            Foreground = _theme.Section,
+            FontWeight = FontWeights.SemiBold,
+            FontSize = size,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(name, 1);
+        row.Children.Add(name);
+
+        var rule = new Border
+        {
+            Height = 1,
+            Background = _theme.SectionRule,
+            Margin = new Thickness(10, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(rule, 2);
+        row.Children.Add(rule);
+
+        return row;
+    }
 
     /// <summary>
-    /// One change: what changed in the text colour, at full size, and any
-    /// detail dimmer under it. A dim bullet with the text hanging off it:
-    /// without one, a change that wraps onto a second line can't be told from
-    /// the start of the next. A line height of its own, as the window's
-    /// default sets long lines too tightly to follow from one to the next.
+    /// One change: what changed, in the text colour at full size. A dim
+    /// bullet with the text hanging off it: without one, a change that wraps
+    /// onto a second line can't be told from the start of the next. A line
+    /// height of its own, as the window's default sets long lines too tightly
+    /// to follow from one to the next.
+    ///
+    /// The detail after " - " is the line's tooltip, not a dimmer line under
+    /// it: shown always, it doubled the height of every release and turned
+    /// the list into a wall of text, when the first half is what is scanned
+    /// for. A line that has one lights up under the mouse, so it shows there
+    /// is more to read there.
     /// </summary>
     private UIElement ChangeLine(Change change)
     {
-        var item = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+        var item = new Grid { Margin = new Thickness(4, 1, 4, 2) };
         item.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         item.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
@@ -429,20 +475,18 @@ public partial class VersionsWindow : PanelWindow
             TextWrapping = TextWrapping.Wrap,
         });
 
+        // Set in 10 on the left, under the area's name rather than its bar,
+        // so each area's lines hang off their heading. The item's own 4
+        // margin is the room the hover reaches past the text, which is why
+        // the right side is pulled out by 4.
+        var strip = new Grid { Background = Brushes.Transparent, Margin = new Thickness(6, 0, -4, 1) };
         if (change.Detail is { } detail)
         {
-            double small = Math.Max(9, size - 1);
-            text.Children.Add(new TextBlock
-            {
-                Text = detail,
-                Foreground = _theme.Label,
-                FontSize = small,
-                LineHeight = Math.Round(small * 1.35),
-                TextWrapping = TextWrapping.Wrap,
-            });
+            strip.Children.Add(HoverStrip(strip));
+            strip.ToolTip = $"{change.Headline}\n{detail}";
         }
-
-        return item;
+        strip.Children.Add(item);
+        return strip;
     }
 
     /// <summary>"the chart can show…" after its area label reads as the start of a sentence.</summary>
@@ -667,6 +711,14 @@ public partial class VersionsWindow : PanelWindow
         _settings.Save();
     }
 
+    /// <summary>
+    /// The developer badge shown while DeveloperRebuild is on. Checked again
+    /// on every showing too, since the setting is changed by hand in
+    /// settings.json and the window lives for the whole run.
+    /// </summary>
+    private void ApplyDeveloperBadge()
+        => DevBadge.Visibility = _settings.DeveloperRebuild ? Visibility.Visible : Visibility.Collapsed;
+
     private void ApplyTheme()
     {
         Panel.Background = _theme.NotesBackground;
@@ -677,6 +729,16 @@ public partial class VersionsWindow : PanelWindow
         TitleText.Foreground = _theme.Section;
         TitleText.FontSize = Math.Max(9, UiTheme.PanelFontSize - 1);
         RequirementsRule.Background = _theme.Separator;
+
+        // In the warning colour, faint: not an error, but a build that runs
+        // the source tree as administrator should never pass for a normal one.
+        DevBadge.BorderBrush = _theme.Warn;
+        DevBadge.Background = _theme.Warn is SolidColorBrush warn
+            ? new SolidColorBrush(Color.FromArgb(0x22, warn.Color.R, warn.Color.G, warn.Color.B))
+            : Brushes.Transparent;
+        DevBadgeText.Foreground = _theme.Warn;
+        DevBadgeText.FontSize = Math.Max(8, UiTheme.PanelFontSize - 2);
+        ApplyDeveloperBadge();
 
         Foreground = _theme.Label;
         FontSize = Math.Max(9, UiTheme.PanelFontSize - 1);
