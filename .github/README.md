@@ -2,7 +2,7 @@
 
 **A small system monitor for Windows 11 that sits on your desktop and over your games.** It shows how hard your PC is working, measures how well your games run, and keeps your game notes and screenshots in one place.
 
-<img src="images/widget.png" align="right" width="400" alt="The DeskMon widget during a game">
+<img src="images/widget.png?v=1.84.0" align="right" width="400" alt="The DeskMon widget during a game">
 
 **[Download the latest release](https://github.com/niclasthornqvist/DeskMon/releases/latest)**
 
@@ -187,41 +187,57 @@ Both keys can be changed in the settings.
 - **Your own look:** change the accent colour, font, text size, corner roundness or glow. The theme then becomes Custom.
 - **Settings:** one group at a time: Theme, Widget, Bars and columns, Widget colours, Sections shown, Section headings, Games, FPS, Notes, Sessions, Alerts and updates, Hardware, Windows and Refresh rate. Most changes apply at once.
 
-## A closer look
+## Every window
 
-### Sessions
+### The widget
+
+The widget sits on your desktop and over your games. Its toolbar opens the other windows.
+
+![The widget during a game](images/widget.png?v=1.84.0)
+
+### Hardware (`HW`)
+
+Everything in your PC, with a verdict at the top. Each row says whether it's up to date or healthy, and the GAMING group checks the Windows settings that affect games.
+
+![Hardware window](images/hardware.png?v=1.84.0)
+
+### Sessions (`LOG`)
 
 Every session is saved when you quit the game. Pick a session to see its timeline. The score is based on your target frame rate.
 
-![Sessions window](images/sessions.png)
+![Sessions window](images/sessions.png?v=1.84.0)
 
-### Notes and pictures
+### Notes and pictures (`NOTES`)
 
 Notes open on their own when a game starts. Press the screenshot key in a game and the picture lands in that game's notes. The pictures window shows which pictures aren't in your notes, so you can add or delete them.
 
-![Notes and pictures windows](images/notes-and-pictures.png)
+![Notes and pictures windows](images/notes-and-pictures.png?v=1.84.0)
 
 Click a picture to open the viewer. You can zoom, step between pictures and mark them up.
 
-![Viewer with markup](images/viewer-markup.png)
+![Viewer with markup](images/viewer-markup.png?v=1.84.0)
 
-### Achievements
+### Achievements (`ACH`)
 
 Badges fill up as you play. The ones you're closest to are shown first.
 
-![Achievements window](images/achievements.png)
+![Achievements window](images/achievements.png?v=1.84.0)
 
-### Themes
-
-21 themes change the whole program. These four are Cyberpunk, Fantasy, Light and Retro terminal.
-
-![Four themes: Cyberpunk, Fantasy, Light and Retro terminal](images/themes.png)
-
-### Settings
+### Settings (`CFG`)
 
 Settings are listed down the left, one group at a time.
 
-![Settings window](images/settings.png)
+![Settings window](images/settings.png?v=1.84.0)
+
+21 themes change the whole program. These four are Cyberpunk, Fantasy, Light and Retro terminal.
+
+![Four themes: Cyberpunk, Fantasy, Light and Retro terminal](images/themes.png?v=1.84.0)
+
+### Versions
+
+Click the version number on the widget. The cards at the top show whether DeskMon is up to date and whether its tools are installed. Below them is what changed in each release.
+
+![Versions window](images/versions.png?v=1.84.0)
 
 ## Good to know
 
@@ -244,4 +260,4 @@ Settings are listed down the left, one group at a time.
 
 ---
 
-<sub>Screenshots use made-up notes, sessions and readings.</sub>
+<sub>Screenshots use made-up notes, sessions and readings. The Hardware picture shows a real PC.</sub>
