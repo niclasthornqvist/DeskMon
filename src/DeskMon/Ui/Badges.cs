@@ -83,9 +83,19 @@ internal sealed class Badge : Grid
 {
     private readonly ScaleTransform _pop = new(1, 1);
     private readonly RotateTransform _tilt = new(0);
-    private readonly Ellipse _burst;
-    private readonly Rectangle _sweep;
+
+    // The burst and the shine are made by PlayUnlock, the first time it is
+    // called: the achievements window has dozens of badges and plays the
+    // unlock on a handful at most, and every one carried both - a gradient
+    // ellipse, a clipped layer and a skewed band - drawn at nothing.
+    private Ellipse? _burst;
+    private Rectangle? _sweep;
     private readonly TranslateTransform _sweepAt = new(-140, 0);
+
+    /// <summary>What PlayUnlock needs to make the burst and the shine.</summary>
+    private readonly Canvas _canvas;
+    private readonly BadgeLook _look;
+    private readonly Geometry _shape;
 
     /// <param name="level">The level reached, 0 for locked - drawn grey.</param>
     /// <param name="levels">How many the achievement has: with one, the rim is the badge's own colour, not a metal.</param>
@@ -97,29 +107,20 @@ internal sealed class Badge : Grid
         Width = Height = size;
         var canvas = new Canvas { Width = 100, Height = 100 };
         var shape = Outline(look.Shape);
-
-        // Behind the badge, for the unlock: a burst of the badge's colour
-        // that grows out past its edge and fades.
-        _burst = new Ellipse
-        {
-            Width = 140, Height = 140, Opacity = 0,
-            Fill = new RadialGradientBrush(Color.FromArgb(0xCC, look.From.R, look.From.G, look.From.B),
-                                           Color.FromArgb(0, look.To.R, look.To.G, look.To.B)),
-            RenderTransformOrigin = new Point(0.5, 0.5),
-            RenderTransform = new ScaleTransform(0.6, 0.6),
-            IsHitTestVisible = false,
-        };
-        Canvas.SetLeft(_burst, -20);
-        Canvas.SetTop(_burst, -20);
-        canvas.Children.Add(_burst);
+        _canvas = canvas;
+        _look = look;
+        _shape = shape;
 
         // Locked: a flat shade of the panel, darker or lighter by the theme,
         // with the symbol faint on it.
         Color grey = lightTheme ? Color.FromRgb(0xD5, 0xDA, 0xE2) : Color.FromRgb(0x2A, 0x2F, 0x3A);
         Color greyRim = lightTheme ? Color.FromRgb(0xB4, 0xBC, 0xC8) : Color.FromRgb(0x3C, 0x43, 0x50);
+        // Every brush and geometry here frozen: nothing changes them after
+        // they are made, and a frozen one is drawn without WPF watching it
+        // for changes - dozens of badges, a dozen of each per badge.
         Brush fill = unlocked
-            ? new LinearGradientBrush(look.From, look.To, new Point(0.15, 0), new Point(0.85, 1))
-            : new SolidColorBrush(grey);
+            ? Frozen(new LinearGradientBrush(look.From, look.To, new Point(0.15, 0), new Point(0.85, 1)))
+            : Frozen(new SolidColorBrush(grey));
         // The rim is the level: bronze to platinum, a little heavier than the
         // plain rim so the metal reads at the toast's size. Gold and platinum
         // get a second thin ring outside it as well, so the top two stand
@@ -128,20 +129,17 @@ internal sealed class Badge : Grid
         Color rimColor = !unlocked ? greyRim : metal ? Levels.Metal(level) : Darker(look.To, 0.35);
         if (metal && level >= 3)
         {
-            var outer = shape.Clone();
-            outer.Transform = new ScaleTransform(1.05, 1.05, 50, 50);
-            canvas.Children.Add(new Path { Data = outer, Stroke = new SolidColorBrush(Color.FromArgb(0xB0, rimColor.R, rimColor.G, rimColor.B)), StrokeThickness = 1.6 });
+            var outer = Transformed(shape, new ScaleTransform(1.05, 1.05, 50, 50));
+            canvas.Children.Add(new Path { Data = outer, Stroke = Frozen(new SolidColorBrush(Color.FromArgb(0xB0, rimColor.R, rimColor.G, rimColor.B))), StrokeThickness = 1.6 });
         }
-        canvas.Children.Add(new Path { Data = shape, Fill = fill, Stroke = new SolidColorBrush(rimColor), StrokeThickness = metal ? 4.5 : 3 });
+        canvas.Children.Add(new Path { Data = shape, Fill = fill, Stroke = Frozen(new SolidColorBrush(rimColor)), StrokeThickness = metal ? 4.5 : 3 });
 
         // The ring inside the rim: the same outline at 84 %, in a thin light
         // line, which makes it read as a struck medal rather than a sticker.
-        var ring = shape.Clone();
-        ring.Transform = new ScaleTransform(0.84, 0.84, 50, 50);
         canvas.Children.Add(new Path
         {
-            Data = ring,
-            Stroke = new SolidColorBrush(Color.FromArgb(unlocked ? (byte)0x55 : (byte)0x30, 0xFF, 0xFF, 0xFF)),
+            Data = Transformed(shape, new ScaleTransform(0.84, 0.84, 50, 50)),
+            Stroke = Frozen(new SolidColorBrush(Color.FromArgb(unlocked ? (byte)0x55 : (byte)0x30, 0xFF, 0xFF, 0xFF))),
             StrokeThickness = 1.6,
         });
 
@@ -152,7 +150,7 @@ internal sealed class Badge : Grid
             var highlight = new Ellipse
             {
                 Width = 120, Height = 70,
-                Fill = new LinearGradientBrush(Color.FromArgb(0x48, 0xFF, 0xFF, 0xFF), Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 90),
+                Fill = Frozen(new LinearGradientBrush(Color.FromArgb(0x48, 0xFF, 0xFF, 0xFF), Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 90)),
                 Clip = Clipped(shape, 10, 8),   // placed at (-10, -8), so the shape sits that much further in
                 IsHitTestVisible = false,
             };
@@ -166,18 +164,28 @@ internal sealed class Badge : Grid
         // now (see the end), so the symbol no longer moves up for it.
         bool plaque = metal;
         double top = label is null ? 29 : 22;
-        var glyph = Geometry.Parse(look.Glyph).Clone();
-        glyph.Transform = new MatrixTransform(1.75, 0, 0, 1.75, 29, top);
-        canvas.Children.Add(new Path
+        var source = Parsed(look.Glyph);
+        Path GlyphPath(double down, Brush stroke, double thickness) => new()
         {
-            Data = glyph,
-            Stroke = new SolidColorBrush(unlocked ? Colors.White : Color.FromArgb(0x70, greyRim.R, greyRim.G, greyRim.B)),
-            StrokeThickness = 4.2,
+            Data = Transformed(source, new MatrixTransform(1.75, 0, 0, 1.75, 29, top + down)),
+            Stroke = stroke,
+            StrokeThickness = thickness,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
             StrokeLineJoin = PenLineJoin.Round,
-            Effect = unlocked ? new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 4, ShadowDepth = 1, Opacity = 0.35 } : null,
-        });
+        };
+
+        // The symbol's shadow as two dark copies under it, a wide faint one
+        // and a closer one, a unit lower - not a DropShadowEffect: an effect
+        // is drawn off screen and blurred, again every time anything over
+        // it changes, and with one per badge that was what made the window
+        // slow to open and to scroll. At 64 px the two read the same.
+        if (unlocked)
+        {
+            canvas.Children.Add(GlyphPath(1.2, Frozen(new SolidColorBrush(Color.FromArgb(0x22, 0, 0, 0))), 4.2 + 3.2));
+            canvas.Children.Add(GlyphPath(1, Frozen(new SolidColorBrush(Color.FromArgb(0x38, 0, 0, 0))), 4.2 + 1.2));
+        }
+        canvas.Children.Add(GlyphPath(0, Frozen(new SolidColorBrush(unlocked ? Colors.White : Color.FromArgb(0x70, greyRim.R, greyRim.G, greyRim.B))), 4.2));
 
         if (label is { } figure)
         {
@@ -185,30 +193,11 @@ internal sealed class Badge : Grid
             {
                 Text = figure, Width = 100, TextAlignment = TextAlignment.Center,
                 FontFamily = new FontFamily("Bahnschrift SemiBold, Segoe UI"), FontWeight = FontWeights.Bold, FontSize = 19,
-                Foreground = new SolidColorBrush(unlocked ? Colors.White : Color.FromArgb(0x90, greyRim.R, greyRim.G, greyRim.B)),
+                Foreground = Frozen(new SolidColorBrush(unlocked ? Colors.White : Color.FromArgb(0x90, greyRim.R, greyRim.G, greyRim.B))),
             };
             Canvas.SetTop(text, 58);
             canvas.Children.Add(text);
         }
-
-        // The shine that crosses the badge as it unlocks: a slanted band of
-        // light, clipped to the shape, parked off to the left until then.
-        _sweep = new Rectangle
-        {
-            Width = 60, Height = 140, Opacity = 0,
-            Fill = new LinearGradientBrush(new GradientStopCollection
-            {
-                new(Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 0),
-                new(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF), 0.5),
-                new(Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 1),
-            }, new Point(0, 0.5), new Point(1, 0.5)),
-            RenderTransform = new TransformGroup { Children = { new SkewTransform(-20, 0), _sweepAt } },
-            IsHitTestVisible = false,
-        };
-        var sweepLayer = new Canvas { Width = 100, Height = 100, Clip = shape, IsHitTestVisible = false };
-        Canvas.SetTop(_sweep, -20);
-        sweepLayer.Children.Add(_sweep);
-        canvas.Children.Add(sweepLayer);
 
         // A badge with levels is drawn a tenth smaller, held to the top, so
         // the level's plaque can hang across its bottom edge like a medal's
@@ -230,6 +219,88 @@ internal sealed class Badge : Grid
         Children.Add(new Viewbox { Child = drawn, Stretch = Stretch.Uniform });
         RenderTransformOrigin = new Point(0.5, 0.5);
         RenderTransform = new TransformGroup { Children = { _pop, _tilt } };
+
+        // Drawn once into a bitmap and reused: a badge is some ten layered
+        // shapes and gradients, and without this every one was drawn again
+        // on each frame the window scrolled. At the screen's own scale, set
+        // once it is known, so the badges stay as sharp as before on a
+        // scaled display - the cache is drawn at 96 dpi otherwise.
+        var cache = new BitmapCache { SnapsToDevicePixels = true };
+        CacheMode = cache;
+        Loaded += (_, _) => cache.RenderAtScale = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+    }
+
+    /// <summary>A brush or geometry frozen - see the constructor.</summary>
+    private static T Frozen<T>(T freezable) where T : Freezable
+    {
+        freezable.Freeze();
+        return freezable;
+    }
+
+    /// <summary>A copy of a shared, frozen geometry with its own transform, frozen in turn.</summary>
+    private static Geometry Transformed(Geometry geometry, Transform transform)
+    {
+        var copy = geometry.Clone();
+        copy.Transform = transform;
+        return Frozen(copy);
+    }
+
+    /// <summary>
+    /// Path data parsed once and kept, frozen, by its text: the outlines and
+    /// symbols are a handful of fixed strings, and every badge parsed its
+    /// own copy - a few hundred parses to open the window. UI thread only,
+    /// like the badges, so a plain dictionary does.
+    /// </summary>
+    private static Geometry Parsed(string data)
+    {
+        if (!ParsedPaths.TryGetValue(data, out var geometry))
+            ParsedPaths[data] = geometry = Frozen(Geometry.Parse(data));
+        return geometry;
+    }
+
+    private static readonly System.Collections.Generic.Dictionary<string, Geometry> ParsedPaths = new();
+
+    /// <summary>
+    /// The burst behind the badge and the shine across it, made the first
+    /// time the unlock plays - see the fields. The burst goes under
+    /// everything, the shine over the symbol, where both always were.
+    /// </summary>
+    private void MakeUnlockLayers()
+    {
+        if (_burst is not null)
+            return;
+
+        // A burst of the badge's colour that grows out past its edge and fades.
+        _burst = new Ellipse
+        {
+            Width = 140, Height = 140, Opacity = 0,
+            Fill = Frozen(new RadialGradientBrush(Color.FromArgb(0xCC, _look.From.R, _look.From.G, _look.From.B),
+                                                  Color.FromArgb(0, _look.To.R, _look.To.G, _look.To.B))),
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = new ScaleTransform(0.6, 0.6),
+            IsHitTestVisible = false,
+        };
+        Canvas.SetLeft(_burst, -20);
+        Canvas.SetTop(_burst, -20);
+        _canvas.Children.Insert(0, _burst);
+
+        // A slanted band of light, clipped to the shape, parked off to the left.
+        _sweep = new Rectangle
+        {
+            Width = 60, Height = 140, Opacity = 0,
+            Fill = Frozen(new LinearGradientBrush(new GradientStopCollection
+            {
+                new(Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 0),
+                new(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF), 0.5),
+                new(Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 1),
+            }, new Point(0, 0.5), new Point(1, 0.5))),
+            RenderTransform = new TransformGroup { Children = { new SkewTransform(-20, 0), _sweepAt } },
+            IsHitTestVisible = false,
+        };
+        var sweepLayer = new Canvas { Width = 100, Height = 100, Clip = _shape, IsHitTestVisible = false };
+        Canvas.SetTop(_sweep, -20);
+        sweepLayer.Children.Add(_sweep);
+        _canvas.Children.Add(sweepLayer);
     }
 
     /// <summary>
@@ -241,6 +312,9 @@ internal sealed class Badge : Grid
     /// <param name="delay">For several at once, so they go off one after another.</param>
     public void PlayUnlock(TimeSpan delay = default)
     {
+        MakeUnlockLayers();
+        var burst = _burst!;
+        var sweep = _sweep!;
         var start = delay;
         var spring = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.55 };
 
@@ -253,17 +327,17 @@ internal sealed class Badge : Grid
             new DoubleAnimation(-14, 0, TimeSpan.FromMilliseconds(620)) { BeginTime = start, EasingFunction = spring });
 
         var flare = start + TimeSpan.FromMilliseconds(160);
-        var burstScale = (ScaleTransform)_burst.RenderTransform;
+        var burstScale = (ScaleTransform)burst.RenderTransform;
         var spread = new DoubleAnimation(0.6, 1.55, TimeSpan.FromMilliseconds(900)) { BeginTime = flare, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
         burstScale.BeginAnimation(ScaleTransform.ScaleXProperty, spread);
         burstScale.BeginAnimation(ScaleTransform.ScaleYProperty, spread);
         var fade = new DoubleAnimationUsingKeyFrames { BeginTime = flare };
         fade.KeyFrames.Add(new LinearDoubleKeyFrame(0.95, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(120))));
         fade.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(900)), new QuadraticEase()));
-        _burst.BeginAnimation(OpacityProperty, fade);
+        burst.BeginAnimation(OpacityProperty, fade);
 
         var shine = start + TimeSpan.FromMilliseconds(480);
-        _sweep.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 1, TimeSpan.Zero) { BeginTime = shine });
+        sweep.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 1, TimeSpan.Zero) { BeginTime = shine });
         _sweepAt.BeginAnimation(TranslateTransform.XProperty,
             new DoubleAnimation(-90, 140, TimeSpan.FromMilliseconds(650)) { BeginTime = shine, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
     }
@@ -286,13 +360,29 @@ internal sealed class Badge : Grid
         // half on the badge, half below it, whatever the shape.
         double left = 50 - width / 2, top = 90 - height / 2;
 
+        // Its shadow as two dark pills a unit lower, a wider faint one and a
+        // close one, for the reason the symbol's is - see the constructor.
+        void Shadow(double grow, byte alpha)
+        {
+            var pill = new Border
+            {
+                Width = width + 2 * grow, Height = height + 2 * grow, CornerRadius = new CornerRadius(height / 2 + grow),
+                Background = Frozen(new SolidColorBrush(Color.FromArgb(alpha, 0, 0, 0))),
+                IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(pill, left - grow);
+            Canvas.SetTop(pill, top + 1 - grow);
+            canvas.Children.Add(pill);
+        }
+        Shadow(1.2, 0x26);
+        Shadow(0.2, 0x40);
+
         var plate = new Border
         {
             Width = width, Height = height, CornerRadius = new CornerRadius(height / 2),
-            Background = new LinearGradientBrush(Lighter(metal, 0.35), Darker(metal, 0.15), 90),
-            BorderBrush = new SolidColorBrush(Darker(metal, 0.45)),
+            Background = Frozen(new LinearGradientBrush(Lighter(metal, 0.35), Darker(metal, 0.15), 90)),
+            BorderBrush = Frozen(new SolidColorBrush(Darker(metal, 0.45))),
             BorderThickness = new Thickness(1.4),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Opacity = 0.45 },
         };
         Canvas.SetLeft(plate, left);
         Canvas.SetTop(plate, top);
@@ -303,7 +393,7 @@ internal sealed class Badge : Grid
         var stars = new GeometryGroup();
         for (int i = 0; i < level; i++)
             stars.Children.Add(Star(left + 6 + starGap / 2 + i * starGap, top + height / 2 + 0.4, starRadius));   // a hair low: a star's weight sits above its middle
-        canvas.Children.Add(new Path { Data = stars, Fill = new SolidColorBrush(Darker(metal, 0.62)) });
+        canvas.Children.Add(new Path { Data = Frozen(stars), Fill = Frozen(new SolidColorBrush(Darker(metal, 0.62))) });
     }
 
     /// <summary>A five-pointed star round (x, y), point up.</summary>
@@ -327,7 +417,8 @@ internal sealed class Badge : Grid
         => Color.FromRgb((byte)(c.R + (255 - c.R) * by), (byte)(c.G + (255 - c.G) * by), (byte)(c.B + (255 - c.B) * by));
 
     /// <summary>On the 100 by 100 grid, a little in from the edge so the rim's stroke isn't cut off.</summary>
-    private static Geometry Outline(BadgeShape shape) => Geometry.Parse(shape switch
+    // Parsed once per shape and shared - see Parsed.
+    private static Geometry Outline(BadgeShape shape) => Parsed(shape switch
     {
         BadgeShape.Hexagon => "M50,4 L90,27 L90,73 L50,96 L10,73 L10,27 Z",
         BadgeShape.Shield => "M50,4 L88,15 V47 C88,71 71,87 50,96 C29,87 12,71 12,47 V15 Z",
@@ -339,11 +430,7 @@ internal sealed class Badge : Grid
 
     /// <summary>The shape as a clip for an element placed at (left, top) on the grid - clips are in the element's own space.</summary>
     private static Geometry Clipped(Geometry shape, double left, double top)
-    {
-        var clip = shape.Clone();
-        clip.Transform = new TranslateTransform(left, top);
-        return clip;
-    }
+        => Transformed(shape, new TranslateTransform(left, top));   // frozen, as the badge's other geometry
 
     internal static Color Darker(Color c, double by)
         => Color.FromRgb((byte)(c.R * (1 - by)), (byte)(c.G * (1 - by)), (byte)(c.B * (1 - by)));

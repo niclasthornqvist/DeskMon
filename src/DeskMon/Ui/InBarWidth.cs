@@ -7,12 +7,11 @@ namespace DeskMon.Ui;
 /// <summary>
 /// The least width of a row's middle with the value inside the bar: the bar
 /// length setting, or wide enough for the number, whichever is more. The bar
-/// is 90% of that middle, so a number wider than the setting - "4850 MHz" on
+/// is that whole middle, so a number wider than the setting - "4850 MHz" on
 /// a short bar - used to reach past both ends of it. Here it is given its
-/// width plus a little room each side, and that is made the bar's 90%.
+/// width plus a little room each side.
 ///
-/// Values: the setting's width (already as the 90%-scaled middle), then the
-/// number's measured width.
+/// Values: the setting's width, then the number's measured width.
 /// </summary>
 internal sealed class InBarWidth : IMultiValueConverter
 {
@@ -25,7 +24,8 @@ internal sealed class InBarWidth : IMultiValueConverter
     {
         double setting = values.Length > 0 && values[0] is double s ? s : 0;
         double text = values.Length > 1 && values[1] is double t ? t : 0;
-        return Math.Max(setting, Math.Ceiling((text + 2 * Padding) / 0.9));
+        // No longer scaled by 1/0.9: the bar fills the middle, with no 5% margins to leave.
+        return Math.Max(setting, Math.Ceiling(text + 2 * Padding));
     }
 
     public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)

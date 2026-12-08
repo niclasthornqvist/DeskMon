@@ -1,3 +1,5 @@
+using System;
+
 namespace DeskMon;
 
 /// <summary>
@@ -74,6 +76,14 @@ public static class SettingsCatalogue
     /// saved like that DeskMon could no longer start. Separate from the
     /// slider's range, whose low end is a suggestion that typing may go past.
     /// </param>
+    /// <param name="Floor">
+    /// For a slider: where its low end moves up to while other settings make
+    /// anything under it do nothing - Bar thickness under the text's height
+    /// with the value in the bar, say. Without it the slider went on moving
+    /// with nothing changing on the widget, which read as a fault. Only the
+    /// slider: the box still takes a lower value, which is harmless, and
+    /// which works again once the other setting changes.
+    /// </param>
     public sealed record Setting(
         string Key,
         string Label,
@@ -84,7 +94,8 @@ public static class SettingsCatalogue
         bool Wide = false,
         EditorKind Kind = EditorKind.Auto,
         SliderRange? Slider = null,
-        double? Min = null);
+        double? Min = null,
+        Func<AppSettings, double>? Floor = null);
 
     /// <param name="Step">What one notch is worth, and what the value snaps to while dragging.</param>
     public sealed record SliderRange(double Min, double Max, double Step);
@@ -175,12 +186,20 @@ public static class SettingsCatalogue
                         Choices: new[] { "rounded", "flat", "segmented", "dots", "striped", "ticks", "outlined", "outlined-striped", "line" }),
             new Setting("ValueInBar", "Value inside the bar", "The number on the bar, which then fills the row between label and peak."),
             new Setting("BarTrackWidth", "Bar length", "", Unit: "px", Slider: new(10, 250, 1), Min: 1),
-            new Setting("BarTrackHeight", "Bar thickness", "Thin as a line at the low end, a thick block at the high end.", Unit: "px", Slider: new(1, 20, 1)),
+            // With the value inside, the bar is never thinner than its text - see UiTheme.InBarTextHeight.
+            // Up to 40 rather than 20: with the value inside, the floor is already
+            // the text height (18 at 11.5 pt), which left two notches to drag.
+            new Setting("BarTrackHeight", "Bar thickness", "Thin as a line at the low end, a thick block at the high end. With the value inside, no thinner than the text.", Unit: "px", Slider: new(1, 40, 1),
+                        Floor: s => s.ValueInBar && s.ShowBars ? UiTheme.InBarTextHeight(s) : 1),
             new Setting("ShowPeaks", "Show peaks", "The highest reading so far (lowest for FPS), after the bar."),
             new Setting("ShowPeakMarker", "Peak marker on the bar", "A thin tick where the peak reached."),
             new Setting("LabelWidth", "Label column", "Widen it if labels are cut off.", Unit: "px", Slider: new(20, 200, 1), Min: 0),
             new Setting("ValueWidth", "Value column", "", Unit: "px", Slider: new(20, 200, 1), Min: 0),
-            new Setting("PeakWidth", "Peak column", "Also the gap between the bar and the peak.", Unit: "px", Slider: new(16, 120, 1))),
+            // The peak side - 6 px gap, this column, 6 px gap, the fold arrow
+            // (see the MetricRow template) - is kept as wide as the label side,
+            // so under the label column less those it changes nothing.
+            new Setting("PeakWidth", "Peak column", "Also the gap between the bar and the peak. No narrower than the label column allows - lower that too.", Unit: "px", Slider: new(16, 120, 1),
+                        Floor: s => s.LabelWidth - 12 - Metrics.MetricRow.ArrowSize(s))),
 
         new("Widget colours", "Click a swatch to pick a colour. Empty uses the built-in one.",
             new Setting("BackgroundColor", "Background", ""),

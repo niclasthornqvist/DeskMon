@@ -47,6 +47,16 @@ public partial class AchievementsWindow : PanelWindow
     /// <summary>The player level is above the one last shown: the emblem plays its level-up once on screen.</summary>
     private bool _emblemLevelUp;
 
+    /// <summary>The cards kept while hidden no longer match what Fill would make - a theme change, a level picked. See Fill.</summary>
+    private bool _stale = true;
+
+    /// <summary>
+    /// Each card's content height by what decides it - see Card - so a fill
+    /// measures only the cards that changed. Emptied on a theme change, as
+    /// the font decides it too.
+    /// </summary>
+    private readonly Dictionary<string, double> _heights = new();
+
     public AchievementsWindow(AppSettings settings, UiTheme theme)
     {
         _settings = settings;
@@ -68,11 +78,15 @@ public partial class AchievementsWindow : PanelWindow
         _theme.Changed += () =>
         {
             ApplyTheme();
+            // The heights were measured in the old font and size.
+            _heights.Clear();
             if (IsVisible)
             {
                 _retheme.Stop();
                 _retheme.Start();
             }
+            else
+                _stale = true;   // the cards kept while hidden are in the old colours
         };
         RestorePlacement(_settings.AchievementsLeft, _settings.AchievementsTop,
                          _settings.AchievementsWidth, _settings.AchievementsHeight);
@@ -86,7 +100,11 @@ public partial class AchievementsWindow : PanelWindow
             if (!IsVisible)
             {
                 DisarmClear();
-                _picked.Clear();   // it opens again on the levels reached
+                // It opens again on the levels reached - which, with a level
+                // picked on some card, the cards kept from now don't show.
+                if (_picked.Count > 0)
+                    _stale = true;
+                _picked.Clear();
             }
         };
         Closing += OnClosing;
@@ -109,6 +127,22 @@ public partial class AchievementsWindow : PanelWindow
     /// </summary>
     internal void Fill(IReadOnlyList<Achievements.Result> results, Achievements.Book book)
     {
+        // Opening the window again on the very list it is showing: the cards
+        // made last time are still right, so they are kept. Making all of
+        // them again was most of what an opening cost (60-90 ms, and as much
+        // again to lay them out) for nothing new. The widget hands over the
+        // same list object while nothing has changed - see CheckAchievements.
+        // Only while hidden: on screen, a call is a fold, a filter or a
+        // theme change, which have to be drawn.
+        if (!IsVisible && !_stale && ReferenceEquals(results, _results) && ReferenceEquals(book, _book))
+            return;
+        _stale = false;
+
+        // Every figure that ever changed leaves a height behind; a few
+        // hundred is days of play, so past that it simply starts over.
+        if (_heights.Count > 500)
+            _heights.Clear();
+
         _results = results;
         _book = book;
         _toAnimate.Clear();
@@ -141,7 +175,7 @@ public partial class AchievementsWindow : PanelWindow
         // After a CLEAR ALL, said where the count starts, so locked badges
         // over a long history don't read as the checks being broken.
         CountHint.Text = book.CountFrom is { } since
-            ? $"Counting from {since.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}, when they were cleared. Hours are DeskMon's own from then on."
+            ? $"Counting from {since.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}, when they were reset. Hours are DeskMon's own from then on."
             : "For how you play, not what you did in a game. Worked out from your sessions, notes and screenshots.";
         // The fill follows the track as the window is resized - one handler,
         // however often this runs.
@@ -450,10 +484,22 @@ public partial class AchievementsWindow : PanelWindow
         // and the one it opens on - for Fill, which gives every card that
         // height, so a level picked never makes the card, or the row under
         // it, jump: a date, a bar, a wrapped line all take different room.
+        // Measured with a stand-in for the badge (probe): the badge is a fixed
+        // 64 px whatever the level, and building a real one - geometry parsed,
+        // shadows, a burst - for every level of every card only to measure it
+        // and throw it away was most of the time the window took to open.
+        // Every level is in the loop, the one the card opens on included.
+        // Kept by what the text depends on - the achievement, the level
+        // reached and the figure so far - so only a card whose words changed
+        // is measured again; the rest of a fill reuses the last heights.
         double inner = card.Width - card.Padding.Left - card.Padding.Right - 2 * card.BorderThickness.Left;
-        double tallest = Tall(CardContent(result, book, level, Math.Max(1, level), false, _ => { }), inner);
-        for (int l = 1; l <= achievement.Levels.Length; l++)
-            tallest = Math.Max(tallest, Tall(CardContent(result, book, level, l, false, _ => { }), inner));
+        string key = string.Create(CultureInfo.InvariantCulture, $"{achievement.Id}|{level}|{result.Measure.Value}");
+        if (!_heights.TryGetValue(key, out double tallest))
+        {
+            for (int l = 1; l <= achievement.Levels.Length; l++)
+                tallest = Math.Max(tallest, Tall(CardContent(result, book, level, l, false, _ => { }, probe: true), inner));
+            _heights[key] = tallest;
+        }
         card.Tag = tallest + card.Padding.Top + card.Padding.Bottom + 2 * card.BorderThickness.Top;
         return card;
     }
@@ -480,8 +526,9 @@ public partial class AchievementsWindow : PanelWindow
     /// <param name="shown">The level the card is showing, 1 for Bronze - reached or not.</param>
     /// <param name="first">The card's first drawing: the one an unlock not seen yet animates in.</param>
     /// <param name="pick">Shows another level - the level buttons call it.</param>
+    /// <param name="probe">Only for measuring - see Card: an empty box the badge's size stands in for it.</param>
     private FrameworkElement CardContent(Achievements.Result result, Achievements.Book book,
-                                         int level, int shown, bool first, Action<int> pick)
+                                         int level, int shown, bool first, Action<int> pick, bool probe = false)
     {
         var achievement = result.Achievement;
         int levels = achievement.Levels.Length;
@@ -493,13 +540,15 @@ public partial class AchievementsWindow : PanelWindow
         // the card opened on it or it was picked. A locked card opened as a
         // plain grey badge, though Bronze was the tier already shown, lit
         // under its button: the badge and the button disagreed.
-        var badge = new Badge(achievement.Badge, 64, shown, levels, _theme.IsLight, achievement.BadgeLabel(shown))
-        {
-            Opacity = reached ? 1 : 0.4,
-        };
+        FrameworkElement badge = probe
+            ? new Border { Width = 64, Height = 64 }
+            : new Badge(achievement.Badge, 64, shown, levels, _theme.IsLight, achievement.BadgeLabel(shown))
+            {
+                Opacity = reached ? 1 : 0.4,
+            };
 
         // Played when a level not seen yet is on screen - see AnimateUnseen.
-        if (first)
+        if (first && badge is Badge real)
         {
             var unseen = Enumerable.Range(1, level)
                 .Select(l => Achievements.KeyFor(achievement.Id, l))
@@ -507,8 +556,8 @@ public partial class AchievementsWindow : PanelWindow
                 .ToList();
             if (unseen.Count > 0)
             {
-                badge.Opacity = 0;   // until its animation brings it in
-                _toAnimate.Add((badge, unseen));
+                real.Opacity = 0;   // until its animation brings it in
+                _toAnimate.Add((real, unseen));
             }
         }
 
@@ -765,7 +814,7 @@ public partial class AchievementsWindow : PanelWindow
             // On the button, so the bin and the label turn together; a local
             // value outranks the template's hover colour.
             ClearButton.Foreground = _theme.Warn;
-            ClearLabel.Text = "CLICK AGAIN TO CLEAR";
+            ClearLabel.Text = "CLICK AGAIN TO RESET";
             _disarmClear.Stop();
             _disarmClear.Start();
             return;
@@ -780,7 +829,7 @@ public partial class AchievementsWindow : PanelWindow
         _disarmClear.Stop();
         _clearArmed = false;
         ClearButton.ClearValue(ForegroundProperty);
-        ClearLabel.Text = "CLEAR ALL";
+        ClearLabel.Text = "RESET ACHIEVEMENTS";   // "CLEAR ALL" didn't say what it cleared
     }
 
     // --- Chrome -----------------------------------------------------------

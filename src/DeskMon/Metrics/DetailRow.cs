@@ -9,11 +9,12 @@ namespace DeskMon.Metrics;
 /// One line of an expanded metric's list: a sensor's own name and its current
 /// value.
 ///
-/// Deliberately plainer than a <see cref="MetricRow"/> - no bar, no warning
-/// colours, a smaller and dimmer font. These are reference readings, there to
-/// be compared against another tool or to answer "which one is it showing?".
-/// The row above them is still the number the widget is for, and it should stay
-/// the thing the eye lands on.
+/// Plainer than a <see cref="MetricRow"/> - a little bar rather than a full
+/// one, a smaller font, all of it on a faint card under the row. These are
+/// reference readings, there to be compared against another tool or to answer
+/// "which one is it showing?". The row above them is still the number the
+/// widget is for, and it should stay the thing the eye lands on; the card and
+/// the amber or red of a hot line only make the list quicker to read.
 /// </summary>
 public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
 {
@@ -24,14 +25,148 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
     private string _value = "n/a";
     private string _label;
 
+    /// <summary>The metric the list belongs to: its range sizes the little bar, its limits colour the value.</summary>
+    private readonly Metric? _metric;
+
     /// <param name="note">What these rows are, for the tooltip - see <see cref="Metric.DetailNote"/>.</param>
-    public DetailRow(string name, string unit, string note, UiTheme theme, AppSettings settings)
+    /// <param name="metric">Optional so a caller without one still builds a plain line, bar and colours left at rest.</param>
+    public DetailRow(string name, string unit, string note, UiTheme theme, AppSettings settings, Metric? metric = null)
     {
         _theme = theme;
         _settings = settings;
         _unit = unit;
         _note = note;
         _label = name;
+        _metric = metric;
+    }
+
+    // --- The card ------------------------------------------------------------
+    //
+    // The list is drawn as one soft card under its row, every line a slice of
+    // it: the lines were loose grey text on a guide line, hard to tell apart
+    // over a game and easy to read as part of the next row. Each line knows
+    // its place - see SetPlace - so the first rounds the card's top, the last
+    // its bottom, and every other line is a shade lighter to lead the eye
+    // across from name to value.
+
+    private int _index;
+    private int _count = 1;
+
+    /// <summary>
+    /// Called by the metric row once the list is built: where this line sits
+    /// in it. Read again on the next refresh - a list rebuilt to another length
+    /// moves its ends.
+    /// </summary>
+    public void SetPlace(int index, int count)
+    {
+        _index = index;
+        _count = count;
+        if (!_quiet)
+            Refresh();
+    }
+
+    private bool IsFirst => _index == 0;
+    private bool IsLast => _index == _count - 1;
+
+    /// <summary>Rounded only at the card's own corners, so the slices join into one shape.</summary>
+    public System.Windows.CornerRadius CardCorner
+        => new(IsFirst ? 6 : 0, IsFirst ? 6 : 0, IsLast ? 6 : 0, IsLast ? 6 : 0);
+
+    /// <summary>A little room above the card and below it, none between its slices.</summary>
+    public System.Windows.Thickness CardMargin => new(14, IsFirst ? 2 : 0, 0, IsLast ? 3 : 0);
+
+    /// <summary>Inside the card, more room at its top and bottom edge than between lines.</summary>
+    public System.Windows.Thickness CardPadding => new(8, IsFirst ? 3 : 1, 8, IsLast ? 3 : 1);
+
+    /// <summary>The card itself: the panel's shade, faint, so it shows on a light theme as on a dark one.</summary>
+    public Brush CardBrush => _theme.Shade(0x0E);
+
+    /// <summary>Every other line a touch lighter, over the card - the stripes a long table uses.</summary>
+    public Brush StripeBrush => _index % 2 == 1 ? _theme.Shade(0x08) : Brushes.Transparent;
+
+    /// <summary>An accent edge down the card's left, as the hover strip has - it ties the card to its row.</summary>
+    public Brush CardEdgeBrush => _theme.AccentAt(0x80);
+
+    // --- The little bar ------------------------------------------------------
+
+    /// <summary>
+    /// How far along its little bar the reading is, 0 to 1. A number in the
+    /// metric's own unit - a temperature, a drive's use - against the metric's
+    /// range, so a line's bar means what the row's bar means. One with its own
+    /// text - the memory lists, in GB under a row in % - against the biggest
+    /// in its list, which shows how they rank.
+    /// </summary>
+    private double _fraction;
+
+    public System.Windows.GridLength BarShare => new(_fraction, System.Windows.GridUnitType.Star);
+    public System.Windows.GridLength BarRestShare => new(1 - _fraction, System.Windows.GridUnitType.Star);
+
+    /// <summary>The little bar's groove - the card's shade, a step stronger.</summary>
+    public Brush BarTrackBrush => _theme.Shade(0x14);
+
+    /// <summary>The accent while calm, amber or red once past the metric's limits, as the row's own bar.</summary>
+    public Brush BarBrush => _level switch
+    {
+        2 => _theme.Crit,
+        1 => _theme.Warn,
+        _ => _calmBar ??= _theme.AccentAt(0xB0),
+    };
+
+    /// <summary>Made once: AccentAt builds a new brush each call, and this is read whenever a value moves.</summary>
+    private Brush? _calmBar;
+
+    /// <summary>With the widget's bars, so turning those off leaves the list as plain as the rows.</summary>
+    public System.Windows.Visibility BarVisibility
+        => _settings.ShowBars ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+    /// <summary>0 calm, 1 past the metric's warning, 2 past its critical - only for a number in the metric's own unit.</summary>
+    private int _level;
+
+    /// <summary>
+    /// Works out the bar and the colour for a new reading. <paramref name="biggest"/>
+    /// is the largest in the list, for a line with its own text - see _fraction.
+    /// </summary>
+    private void Measure(Sensors.SensorReading reading, double biggest)
+    {
+        double fraction = 0;
+        int level = 0;
+
+        if (reading.Value is double value && !double.IsNaN(value))
+        {
+            if (reading.Text is not null)
+            {
+                fraction = biggest > 0 ? value / biggest : 0;
+            }
+            else if (_metric is { } metric)
+            {
+                double span = metric.Max - metric.Min;
+                fraction = span > 0 ? (value - metric.Min) / span : 0;
+                level = metric.Exceeds(value, metric.Crit) ? 2 : metric.Exceeds(value, metric.Warn) ? 1 : 0;
+            }
+        }
+
+        fraction = System.Math.Clamp(fraction, 0, 1);
+
+        // Told only when it moved: most of these stand still for seconds.
+        if (fraction != _fraction)
+        {
+            _fraction = fraction;
+            Announce(nameof(BarShare));
+            Announce(nameof(BarRestShare));
+        }
+
+        if (level != _level)
+        {
+            _level = level;
+            Announce(nameof(BarBrush));
+            Announce(nameof(ValueBrush));
+        }
+    }
+
+    private void Announce(string name)
+    {
+        if (!_quiet)
+            PropertyChanged?.Invoke(this, ChangeArgs.For(name));
     }
 
     /// <summary>
@@ -85,17 +220,15 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
     /// </summary>
     public double FontSize => System.Math.Max(8, _settings.FontSize - 0.5);
 
-    /// <summary>
-    /// The thin accent line down the left of an unfolded list, tying its
-    /// lines to the row they belong to - without it, a few grey lines under
-    /// CPU read as loose text rather than CPU's own sensors.
-    /// </summary>
-    public Brush GuideBrush => _theme.AccentAt(0x59);
-
     /// <summary>Re-reads everything, for a settings change.</summary>
     public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
 
-    public Brush LabelBrush => _theme.Label;
+    /// <summary>
+    /// The names - Core, CCD1, Package - brighter than the label grey, which
+    /// was hard to read in a smaller font over a game. See UiTheme.LabelBright,
+    /// shared with the peaks so the two kinds of small text match.
+    /// </summary>
+    public Brush LabelBrush => _theme.LabelBright;
 
     /// <summary>
     /// The text colour, a step brighter than the names: with name and value
@@ -103,7 +236,15 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
     /// plain text, not the metric rows' level colours, so the row above
     /// keeps the warnings.
     /// </summary>
-    public Brush ValueBrush => _theme.NotesText;
+    // Amber or red past the metric's limits, as the row's own value turns: a
+    // hot spot in the list was the same grey as a cool one, so the line worth
+    // looking at had to be read for.
+    public Brush ValueBrush => _level switch
+    {
+        2 => _theme.Crit,
+        1 => _theme.Warn,
+        _ => _theme.NotesText,
+    };
 
     public string Value
     {
@@ -146,10 +287,12 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
     public string? Key { get; private set; }
 
     /// <summary>Name and value both - the name changes in a list of things that come and go.</summary>
-    public void Set(Sensors.SensorReading reading)
+    /// <param name="biggest">The largest value in the list, for the little bar of a line with its own text - see Measure.</param>
+    public void Set(Sensors.SensorReading reading, double biggest = 0)
     {
         Label = reading.Name;
         Key = reading.Key;
+        Measure(reading, biggest);
 
         if (reading.Text is { } text)
         {

@@ -91,9 +91,38 @@ public partial class MainWindow
         if (_settings.Locked)
             return;
 
+        // The widget's drag waits for the mouse to move, as a heading's does.
+        // DragMove at once handed every plain click on a row that doesn't
+        // fold (CPU usage, VRAM) to Windows' move loop, which takes the mouse
+        // away from the panel: the row lost its hover and its text blinked
+        // out and back. Captured so a quick flick off the widget still drags -
+        // as a subtree, since a plain capture makes the panel the only thing
+        // under the mouse, and the row would lose its hover all the same.
+        _pressedWidget = true;
+        _pressedAt = e.GetPosition(Panel);
+        Mouse.Capture(Panel, CaptureMode.SubTree);
+        e.Handled = true;
+    }
+
+    /// <summary>The panel was pressed somewhere that drags the widget, and the drag hasn't started yet.</summary>
+    private bool _pressedWidget;
+
+    /// <summary>
+    /// Moves the widget, once a press has become a drag - see
+    /// Panel_MouseLeftButtonDown. Blocks until the button is let go.
+    /// </summary>
+    private void DragWidget()
+    {
+        // Let go first: Windows' move loop takes the mouse itself, and
+        // holding it here would leave the loop nothing to follow. The flag is
+        // cleared before, since letting go raises LostMouseCapture.
+        _pressedWidget = false;
+        if (Panel.IsMouseCaptured)
+            Panel.ReleaseMouseCapture();
+
         // Where in the window it was grabbed, to see after the drag whether
         // the window still sits under the mouse the same way.
-        double grabbedY = e.GetPosition(this).Y;
+        double grabbedY = Mouse.GetPosition(this).Y;
         // And where the window was, to tell a drag from a plain click.
         var before = new Point(Left, Top);
 
@@ -191,6 +220,17 @@ public partial class MainWindow
     /// </summary>
     private void Panel_MouseMove(object sender, MouseEventArgs e)
     {
+        // The widget's own drag starts here, past the same drag distance as a
+        // heading's, so a click that wobbled by a pixel stays a click.
+        if (_pressedWidget && e.LeftButton == MouseButtonState.Pressed)
+        {
+            var at = e.GetPosition(Panel);
+            if (Math.Abs(at.Y - _pressedAt.Y) >= SystemParameters.MinimumVerticalDragDistance
+                || Math.Abs(at.X - _pressedAt.X) >= SystemParameters.MinimumHorizontalDragDistance)
+                DragWidget();
+            return;
+        }
+
         if (_pressedSection is not { } moving || e.LeftButton != MouseButtonState.Pressed)
             return;
 
@@ -235,6 +275,17 @@ public partial class MainWindow
     /// <summary>A click folds the section; the end of a drag keeps the order it was left in.</summary>
     private void Panel_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        // A press on the widget that never moved: a plain click, nothing to do
+        // but let the mouse go.
+        if (_pressedWidget)
+        {
+            _pressedWidget = false;
+            if (Panel.IsMouseCaptured)
+                Panel.ReleaseMouseCapture();
+            e.Handled = true;
+            return;
+        }
+
         if (_pressedSection is not { } section)
             return;
 
@@ -251,7 +302,13 @@ public partial class MainWindow
     /// The capture can be taken away without a release - another window
     /// popping up, Alt+Tab. The section stays where it was dragged to.
     /// </summary>
-    private void Panel_LostMouseCapture(object sender, MouseEventArgs e) => EndSectionDrag();
+    // A widget press is dropped too, so a later move without the button
+    // can't start a drag nobody asked for.
+    private void Panel_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        _pressedWidget = false;
+        EndSectionDrag();
+    }
 
     /// <summary>
     /// Stops following the mouse, and saves the order if it changed. Clears

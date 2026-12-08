@@ -190,7 +190,7 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
 
     // --- The value inside the bar --------------------------------------------
     //
-    // With ValueInBar the bar is 90% of the room between label and peak, so
+    // With ValueInBar the bar is all of the room between label and peak, so
     // its width in pixels is the layout's, not known here. Where the fill,
     // the peak tick and the knob end is said as a share of it instead - two
     // star columns, filled and not - which WPF turns into pixels itself.
@@ -205,10 +205,11 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
     public double InBarHeight => _theme.InBarHeight;
 
     /// <summary>
-    /// The bar length setting as 90% of the room, so the 5% either side is
-    /// kept even in a widget sized exactly to its content.
+    /// The bar length setting as it is: the bar fills the whole room now, so
+    /// the setting is the bar. It used to be scaled up to leave 5% empty
+    /// either side, which widened the widget without lengthening the bar.
     /// </summary>
-    public double InBarMinWidth => Math.Ceiling(TrackWidth / 0.9);
+    public double InBarMinWidth => Math.Ceiling(TrackWidth);
 
     /// <summary>The filled share of the bar, and the rest - see the section note above.</summary>
     public GridLength FillShare => new(_fraction, GridUnitType.Star);
@@ -416,7 +417,9 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
     /// The chip behind the peak: a faint backing so the figure reads over a
     /// bright game or wallpaper, and so the icon and figure read as one thing.
     /// </summary>
-    public Brush PeakChipBrush => _theme.Shade(0x0F);
+    // 0x14 rather than 0x0F: with the brighter figure, a touch more backing
+    // keeps it apart from a bright game behind the widget.
+    public Brush PeakChipBrush => _theme.Shade(0x14);
 
     /// <summary>
     /// Narrower than the value column: no unit is printed, since the row it
@@ -432,11 +435,14 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
     /// seen afterwards, which is the reason to keep a peak at all; in grey it
     /// looked the same as a harmless one.
     /// </summary>
+    // Safe, it is LabelBright rather than the label grey: in that grey, half a
+    // point small on a faint chip, the peaks were hard to read over a game.
+    // Still a step under the live value, so it reads as history.
     public Brush PeakBrush
-        => LevelWorst is not double worst ? _theme.Label
+        => LevelWorst is not double worst ? _theme.LabelBright
          : _metric.Exceeds(worst, _metric.Crit) ? _theme.Crit
          : _metric.Exceeds(worst, _metric.Warn) ? _theme.Warn
-         : _theme.Label;
+         : _theme.LabelBright;
 
     /// <summary>The worst of the shown (smoothed) readings since the peaks were reset - see LevelWorst.</summary>
     private double? _worstShown;
@@ -687,12 +693,19 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
         if (_metric.Details is null || Details.Count > 0)
             return Array.Empty<DetailRow>();
 
-        foreach (var reading in _metric.Details(snapshot))
+        var readings = _metric.Details(snapshot);
+        double biggest = Biggest(readings);
+        foreach (var reading in readings)
         {
-            var detail = new DetailRow(reading.Name, _metric.Unit, _metric.DetailNote, _theme, _settings);
-            detail.Set(reading);
+            // The metric too: its range and limits size each line's little bar and colour its value.
+            var detail = new DetailRow(reading.Name, _metric.Unit, _metric.DetailNote, _theme, _settings, _metric);
+            detail.Set(reading, biggest);
             Details.Add(detail);
         }
+
+        // Each line's place, so the card rounds at its ends and stripes between.
+        for (int i = 0; i < Details.Count; i++)
+            Details[i].SetPlace(i, Details.Count);
 
         if (Details.Count > 0)
         {
@@ -994,9 +1007,10 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
         {
             var readings = _metric.Details(snapshot);
             int shared = Math.Min(readings.Count, Details.Count);
+            double biggest = Biggest(readings);
 
             for (int i = 0; i < shared; i++)
-                Details[i].Set(readings[i]);
+                Details[i].Set(readings[i], biggest);
 
             NoteDetailCount(readings.Count);
         }
@@ -1005,6 +1019,21 @@ public sealed class MetricRow : INotifyPropertyChanged, IPanelRow
             // Same reasoning as Apply: a bad lambda in MetricRegistry must not
             // take the widget down.
         }
+    }
+
+    /// <summary>
+    /// The largest value in a list, for the little bars of lines that carry
+    /// their own text - the memory lists, in GB under a row in %, which can
+    /// only be measured against each other. A loop, not LINQ: run every tick
+    /// for an unfolded list.
+    /// </summary>
+    private static double Biggest(IReadOnlyList<SensorReading> readings)
+    {
+        double biggest = 0;
+        for (int i = 0; i < readings.Count; i++)
+            if (readings[i].Value is double value && value > biggest)
+                biggest = value;
+        return biggest;
     }
 
     /// <summary>

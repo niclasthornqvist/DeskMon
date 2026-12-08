@@ -377,7 +377,7 @@ public sealed class AppSettings
     public string BarStyle { get; set; } = "rounded";
 
     /// <summary>
-    /// The value drawn in the middle of its bar, the bar filling 90% of the
+    /// The value drawn in the middle of its bar, the bar filling all of the
     /// room between label and peak and at least as tall as the text - a
     /// progress bar with its number on it. Off keeps the value beside a bar
     /// of BarTrackWidth, which then only sets the bar's least width.

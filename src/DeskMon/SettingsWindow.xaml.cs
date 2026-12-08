@@ -269,7 +269,7 @@ public partial class SettingsWindow : PanelWindow
         // Beside the box, not instead of it: the box is where an exact value
         // goes, and where one outside the slider's range still can.
         Slider? slider = setting.Slider is { } range && editor is TextBox box
-            ? NumberSlider(range, property, box)
+            ? NumberSlider(range, property, box, setting.Floor)
             : null;
 
         return SideBySide(text, editor, slider, setting.Unit);
@@ -388,7 +388,8 @@ public partial class SettingsWindow : PanelWindow
     /// other way; a value outside the range parks it at the end, and the box
     /// keeps exactly what was typed.
     /// </summary>
-    private Slider NumberSlider(SettingsCatalogue.SliderRange range, PropertyInfo property, TextBox box)
+    private Slider NumberSlider(SettingsCatalogue.SliderRange range, PropertyInfo property, TextBox box,
+                                Func<AppSettings, double>? floor = null)
     {
         var slider = new Slider
         {
@@ -428,8 +429,42 @@ public partial class SettingsWindow : PanelWindow
             syncing = false;
         };
 
+        // The low end follows the settings that make less do nothing - see
+        // SettingsCatalogue.Setting.Floor. Rounded up onto a notch, since the
+        // drag snaps to notches counted from range.Min; kept to the range, so
+        // a floor past the top holds the slider at its end. Under syncing:
+        // raising the minimum pushes the slider's value up, and written back
+        // to the box that would change the setting itself - a thickness of 6
+        // turned into 18 would stay 18 after the value left the bar. WPF
+        // keeps the value given and shows it again once the floor drops.
+        if (floor is not null)
+        {
+            void Refloor()
+            {
+                double low = Math.Ceiling((floor(_settings) - range.Min) / range.Step) * range.Step + range.Min;
+                low = Math.Clamp(low, range.Min, range.Max);
+                if (slider.Minimum == low)
+                    return;
+
+                syncing = true;
+                slider.Minimum = low;
+                syncing = false;
+                slider.ToolTip = $"Drag to set it\nFrom {SliderText(low, property, range)} to {SliderText(range.Max, property, range)} - or type the value in the box.";
+            }
+
+            Refloor();
+            _sliderFloors.Add(Refloor);
+        }
+
         return slider;
     }
+
+    /// <summary>
+    /// One per slider with a moving low end - see NumberSlider. Run after
+    /// every change, since the floor hangs on other settings: the text size,
+    /// the label column, whether the value is in the bar.
+    /// </summary>
+    private readonly List<Action> _sliderFloors = new();
 
     /// <summary>
     /// A slider position as the box should show it: rounded to the step, so
@@ -1558,6 +1593,10 @@ public partial class SettingsWindow : PanelWindow
 
         Changed?.Invoke();
 
+        // A slider's low end may hang on what just changed - see NumberSlider.
+        foreach (var refloor in _sliderFloors)
+            refloor();
+
         Note(setting.NeedsReload
             ? $"{setting.Label} saved. Press Reload to apply it."
             : $"{setting.Label} applied.");
@@ -1605,6 +1644,7 @@ public partial class SettingsWindow : PanelWindow
 
         Rows.Children.Clear();
         _refreshers.Clear();
+        _sliderFloors.Clear();   // the rebuild makes its sliders afresh
         _themeCombo = null;
         _themeDescription = null;
         Build();
@@ -1689,6 +1729,11 @@ public partial class SettingsWindow : PanelWindow
     {
         foreach (var refresh in _refreshers)
             refresh();
+
+        // A change made elsewhere - the text size from the tray, say - can
+        // move a slider's low end too.
+        foreach (var refloor in _sliderFloors)
+            refloor();
     }
 
     public void ShowAndFocus()

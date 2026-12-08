@@ -61,6 +61,11 @@ public sealed class UiTheme
         Section = Make(settings.SectionColor, "#FFE2E8F0");
         Separator = Make(settings.SeparatorColor, "#2EFFFFFF");
 
+        // See LabelBright: 60% of the way from the label grey to the heading colour.
+        Color from = Parse(settings.LabelColor, "#FF9AA4B2"), to = Parse(settings.SectionColor, "#FFE2E8F0");
+        byte Toward(byte a, byte b) => (byte)Math.Round(a + (b - a) * 0.6);
+        LabelBright = Solid(Color.FromArgb(Toward(from.A, to.A), Toward(from.R, to.R), Toward(from.G, to.G), Toward(from.B, to.B)));
+
         // Same panel as the widget, just less see-through: this one is for
         // reading and typing, not for glancing at over a wallpaper.
         NotesBackground = Make(settings.NotesBackgroundColor, "#F2121216");
@@ -360,6 +365,16 @@ public sealed class UiTheme
     public Brush Label { get; private set; } = Brushes.Transparent;
     public Brush Header { get; private set; } = Brushes.Transparent;
     public Brush Section { get; private set; } = Brushes.Transparent;
+
+    /// <summary>
+    /// Small secondary text that still has to be read at a glance - the peaks,
+    /// the names in an unfolded list - between the label grey and the heading
+    /// colour. In the label grey, a half point smaller over a game, both were
+    /// hard to read; in the heading colour they'd match the numbers they sit
+    /// beside, and the eye would lose those. From the two theme colours, so
+    /// it follows any theme.
+    /// </summary>
+    public Brush LabelBright { get; private set; } = Brushes.Transparent;
     public Brush Separator { get; private set; } = Brushes.Transparent;
     public Brush NotesBackground { get; private set; } = Brushes.Transparent;
     public Brush NotesText { get; private set; } = Brushes.Transparent;
@@ -421,7 +436,7 @@ public sealed class UiTheme
     public const int BarSegments = 12;
 
     /// <summary>
-    /// The value drawn inside its bar, which fills 90% of the room between
+    /// The value drawn inside its bar, which fills all of the room between
     /// label and peak - the ValueInBar setting, with bars shown.
     /// </summary>
     public bool ValueInBar { get; private set; }
@@ -430,8 +445,16 @@ public sealed class UiTheme
     public double InBarHeight { get; private set; } = 16;
 
     /// <summary>
+    /// The least a bar with the value inside can be: the text's height and a
+    /// pixel each side. One place for it, since the settings window stops its
+    /// thickness slider here - a thinner setting is ignored, and a slider
+    /// going lower moved without changing anything.
+    /// </summary>
+    internal static double InBarTextHeight(AppSettings settings) => Math.Ceiling(settings.FontSize * 1.35) + 2;
+
+    /// <summary>
     /// Set while the value is inside the bar: the masks' tiles are drawn for
-    /// this nominal width and stretched to the bar's real one, which is 90%
+    /// this nominal width and stretched to the bar's real one, which is all
     /// of the row's room and not known here. Null tiles in fixed pixels.
     /// </summary>
     private double? _tileStretchWidth;
@@ -480,13 +503,13 @@ public sealed class UiTheme
     private void ApplyBarStyle(AppSettings settings)
     {
         ValueInBar = settings.ValueInBar && settings.ShowBars;
-        InBarHeight = Math.Max(Math.Max(1, settings.BarTrackHeight), Math.Ceiling(settings.FontSize * 1.35) + 2);
+        InBarHeight = Math.Max(Math.Max(1, settings.BarTrackHeight), InBarTextHeight(settings));
         _inBarFills.Clear();
 
         double width = Math.Max(1, settings.BarTrackWidth);
         // With the value inside, the bar is as tall as its text, so the dots
         // and blocks are drawn for that height - and their tiles stretch
-        // with a bar that is now 90% of whatever room the row has.
+        // with a bar that is now all of whatever room the row has.
         double height = ValueInBar ? InBarHeight : Math.Max(1, settings.BarTrackHeight);
         _tileStretchWidth = ValueInBar ? width : null;
         string style = (settings.BarStyle ?? string.Empty).Trim().ToLowerInvariant();

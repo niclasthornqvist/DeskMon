@@ -47,12 +47,12 @@
                          there. -->
                     <Button x:Name="ClearButton" Style="{StaticResource ToolButton}" Margin="0,0,4,0"
                             VerticalAlignment="Center"
-                            ToolTip="Clear all achievements&#x0a;Locks all 20 and starts counting from now. Your sessions, notes and pictures stay as they are."
+                            ToolTip="Reset achievements&#x0a;Locks all 20 and starts counting from now. Your sessions, notes and pictures stay as they are."
                             Click="Clear_Click">
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{StaticResource ToolIcon}"
                                   Data="M0.5,2.5 H10.5 M3.5,2.5 V0.5 H7.5 V2.5 M1.5,2.5 L2.5,10.5 H8.5 L9.5,2.5 M4.5,4.5 V8.5 M6.5,4.5 V8.5" />
-                            <TextBlock x:Name="ClearLabel" Text="CLEAR ALL" />
+                            <TextBlock x:Name="ClearLabel" Text="RESET ACHIEVEMENTS" />
                         </StackPanel>
                     </Button>
                     <Button Style="{StaticResource PanelButton}"

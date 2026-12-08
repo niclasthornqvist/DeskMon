@@ -39,6 +39,18 @@ public static class Changelog
 
     public static readonly Release[] Releases =
     {
+        new("1.85.0", "2026-12-08",
+            "Widget: a bevelled glass edge with soft accent brackets on the corners - the border is lit along the top and fades toward the bottom, with a thin dark line inside it and a soft sheen along the top",
+            "Widget: the toolbar buttons (HW, LOG, NOTES...) are a little wider, and lift with a fading glow and an accent underline under the mouse",
+            "Widget: a new trophy on the ACH button - centred, with looped handles, a star and a stepped base",
+            "Widget: peaks are brighter and easier to read, on a slightly stronger chip",
+            "Fixes: row names like CPU and FPS sit in the middle of a thick bar's row, not at its top",
+            "Widget: unfolded lists sit on a soft card with striped lines and brighter names, each with a little bar - hot sensors and full drives turn amber or red",
+            "Settings: the Bar thickness slider goes up to 40 px, and it and the Peak column slider stop where lower stops changing anything - the text's height with the value in the bar, the label column's width for the peaks",
+            "Widget: bars with the value inside fill the whole row - the empty 5% either side is gone, so bars are longer at the same widget width",
+            "Fixes: clicking a row that doesn't fold no longer makes its text blink - the widget only starts moving once the mouse moves",
+            "Achievements: the CLEAR ALL button is now RESET ACHIEVEMENTS, so it says what it does",
+            "Speed: the achievements window opens faster - cards are measured without drawing their badges, no longer made twice on opening or again when nothing changed, and the badges are lighter to draw"),
         new("1.84.0", "2026-12-07",
             "Widget: hide, close and version buttons in the top-right corner",
             "Widget: clearer toolbar keys - a solid backing, a brighter hover, an open window's key glows",

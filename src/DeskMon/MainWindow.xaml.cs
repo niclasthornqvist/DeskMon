@@ -81,6 +81,9 @@ public partial class MainWindow : Window
 
     /// <summary>DeskMon's mark behind the readings; see WidgetBackdrop.</summary>
     private readonly Banner _backdrop;
+
+    /// <summary>The inner line and corner brackets over the widget's border; see Ui/WidgetEdge.</summary>
+    private readonly Ui.WidgetEdge _edge;
     private HeaderRow? _header;
 
     /// <summary>The widget was hidden from the tray menu, not by a game.</summary>
@@ -342,8 +345,15 @@ public partial class MainWindow : Window
         _backdrop = new Banner(Panel, height: null, strength: _settings.WidgetBackdrop, drift: true);
         _backdrop.Show(GameArt.Motif.DeskMon);
 
+        // After the backdrop, which has just wrapped the content in a Grid of
+        // layers: the edge goes on top of both, so the picture can't cover it.
+        _edge = new Ui.WidgetEdge(Panel, _theme);
+        if (Panel.Child is System.Windows.Controls.Grid layers)
+            layers.Children.Add(_edge);
+
         Panel.Background = _theme.Background;
-        Panel.BorderBrush = _theme.Border;
+        // Shaded from the theme's border colour, lit along the top - see WidgetEdge.Outline.
+        Panel.BorderBrush = Ui.WidgetEdge.Outline(_theme.Border);
         _theme.Dress(Panel);
         ApplyOpacity();
         Topmost = _settings.AlwaysOnTop;

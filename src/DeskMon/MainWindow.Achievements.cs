@@ -126,13 +126,27 @@ public partial class MainWindow
                 var fresh = book.Take(results);
                 int points = book.PointsNow();
                 int levelAfter = Achievements.PlayerLevel(points);
-                _achievementResults = results;
+                // The list from before kept when nothing in it changed, the
+                // same object: the window keeps its cards while hidden and
+                // only makes them again for a list it hasn't shown - see
+                // AchievementsWindow.Fill. A new list every check, all equal,
+                // had every opening make every card again.
+                var previous = _achievementResults;
+                bool changed = fresh.Count > 0 || !SameAchievements(previous, results);
+                _achievementResults = changed ? results : previous!;
                 ShowAchievementCount();
 
                 // On screen, the window plays the new ones itself - they are
-                // not seen yet - so no card for them as well.
+                // not seen yet - so no card for them as well. Not filled again
+                // when nothing it shows has changed: opening the window fills
+                // it with the last results and then runs this check, and
+                // making every card a second time a moment later was half of
+                // what made it lag on opening, for nothing new to show.
                 if (_achievementsWindow is { IsVisible: true } window)
-                    window.Fill(results, book);
+                {
+                    if (changed)
+                        window.Fill(results, book);
+                }
                 else if (celebrate)
                 {
                     QueueToasts(fresh);
@@ -181,6 +195,25 @@ public partial class MainWindow
             _pendingToasts.Enqueue(new ToastItem(unlock));
         if (overflow)
             _pendingToasts.Enqueue(new ToastItem(best[shown], More: best.Count - shown));
+    }
+
+    /// <summary>
+    /// The same achievements at the same levels and figures - all a card
+    /// shows of a result. The unlock dates are the book's, which only a fresh
+    /// unlock changes, so CheckAchievements looks at those itself.
+    /// </summary>
+    private static bool SameAchievements(IReadOnlyList<Achievements.Result>? a, IReadOnlyList<Achievements.Result> b)
+    {
+        if (a is null || a.Count != b.Count)
+            return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (!ReferenceEquals(a[i].Achievement, b[i].Achievement)
+                || a[i].Level != b[i].Level
+                || a[i].Measure.Value != b[i].Measure.Value)
+                return false;
+        }
+        return true;
     }
 
     /// <summary>"Level 7 · Veteran · 12 of 93 tiers" in the toolbar button's tooltip, once known.</summary>
@@ -290,6 +323,11 @@ public partial class MainWindow
 
             _achievementGeneration++;   // a check already reading is from before - see CheckAchievements
             book.Clear();
+            // Forgotten, so the check after it counts as a change and the
+            // window is filled again: it now skips a list equal to the last,
+            // and a reset with nothing yet unlocked can give an equal one -
+            // while the "counting from" line under the level has changed.
+            _achievementResults = null;
             _pendingToasts.Clear();
             _toast?.Close();
             CheckAchievements(celebrate: false);
@@ -384,8 +422,9 @@ public partial class MainWindow
         ApplyOpacity();
 
         Panel.Background = _theme.Background;
-        Panel.BorderBrush = _theme.Border;
+        Panel.BorderBrush = Ui.WidgetEdge.Outline(_theme.Border);
         _theme.Dress(Panel);
+        _edge.Refresh();   // new accent or corner radius: neither re-lays it out, so it wouldn't redraw
         _backdrop.Strength = _settings.WidgetBackdrop;
         UpdateDrift();   // a strength of 0 or back from it
         ApplyMeasuring();
