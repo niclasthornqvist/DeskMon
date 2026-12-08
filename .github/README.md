@@ -2,7 +2,7 @@
 
 **A small system monitor for Windows 11 that sits on your desktop and over your games.** It shows how hard your PC is working, measures how well your games run, and keeps your game notes and screenshots in one place.
 
-<img src="images/widget.png?v=1.84.0" align="right" width="400" alt="The DeskMon widget during a game">
+<img src="images/widget.png?v=1.85.0" align="right" width="400" alt="The DeskMon widget during a game">
 
 **[Download the latest release](https://github.com/niclasthornqvist/DeskMon/releases/latest)**
 
@@ -97,11 +97,13 @@ Both keys can be changed in the settings.
   - every drive and its free space, under FULL;
   - LOW, WORST and LAT under FPS;
   - PING under DOWN.
+
+  Each line in an unfolded list has a small bar. Hot sensors and full drives turn amber or red.
 - **CPU temperature** shows a 4-second average, because Ryzen sensors jump 20 °C on every short burst. The peak keeps the real highest reading.
 - **A ▼ mark** shows while the CPU is slowing itself down to stay cool.
 - **Folding** is animated. Folded sections stop updating until you open them, which saves work.
 - **Layouts:** sections stacked or side by side, and a separate layout that's used only while a game runs.
-- **Look:** bar style, thickness and colours, gradient bars, the value inside the bar, renamed headings, a background picture, opacity and always on top.
+- **Look:** a glass edge with lit corners, bar style, thickness up to 40 px and colours, gradient bars, the value inside the bar, renamed headings, a background picture, opacity and always on top.
 - **Clock:** the time, day, date and ISO week number in the toolbar.
 - **Game mode:** the widget fades back while a game runs and stays above borderless games.
 
@@ -157,7 +159,7 @@ Both keys can be changed in the settings.
 - **Player level:** a level from 1 to 20 with an emblem and a rank.
 - **Progress:** an *Almost there* row, filters, folding groups and progress bars.
 - **New levels:** a card appears beside the widget for each new level, after you finish playing, never during a game.
-- **CLEAR ALL:** starts the achievements over. Your sessions, notes and pictures stay.
+- **RESET ACHIEVEMENTS:** starts the achievements over. Your sessions, notes and pictures stay.
 
 ### Hardware (`HW`)
 
@@ -193,51 +195,51 @@ Both keys can be changed in the settings.
 
 The widget sits on your desktop and over your games. Its toolbar opens the other windows.
 
-![The widget during a game](images/widget.png?v=1.84.0)
+![The widget during a game](images/widget.png?v=1.85.0)
 
 ### Hardware (`HW`)
 
 Everything in your PC, with a verdict at the top. Each row says whether it's up to date or healthy, and the GAMING group checks the Windows settings that affect games.
 
-![Hardware window](images/hardware.png?v=1.84.0)
+![Hardware window](images/hardware.png?v=1.85.0)
 
 ### Sessions (`LOG`)
 
 Every session is saved when you quit the game. Pick a session to see its timeline. The score is based on your target frame rate.
 
-![Sessions window](images/sessions.png?v=1.84.0)
+![Sessions window](images/sessions.png?v=1.85.0)
 
 ### Notes and pictures (`NOTES`)
 
 Notes open on their own when a game starts. Press the screenshot key in a game and the picture lands in that game's notes. The pictures window shows which pictures aren't in your notes, so you can add or delete them.
 
-![Notes and pictures windows](images/notes-and-pictures.png?v=1.84.0)
+![Notes and pictures windows](images/notes-and-pictures.png?v=1.85.0)
 
 Click a picture to open the viewer. You can zoom, step between pictures and mark them up.
 
-![Viewer with markup](images/viewer-markup.png?v=1.84.0)
+![Viewer with markup](images/viewer-markup.png?v=1.85.0)
 
 ### Achievements (`ACH`)
 
 Badges fill up as you play. The ones you're closest to are shown first.
 
-![Achievements window](images/achievements.png?v=1.84.0)
+![Achievements window](images/achievements.png?v=1.85.0)
 
 ### Settings (`CFG`)
 
 Settings are listed down the left, one group at a time.
 
-![Settings window](images/settings.png?v=1.84.0)
+![Settings window](images/settings.png?v=1.85.0)
 
 21 themes change the whole program. These four are Cyberpunk, Fantasy, Light and Retro terminal.
 
-![Four themes: Cyberpunk, Fantasy, Light and Retro terminal](images/themes.png?v=1.84.0)
+![Four themes: Cyberpunk, Fantasy, Light and Retro terminal](images/themes.png?v=1.85.0)
 
 ### Versions
 
 Click the version number on the widget. The cards at the top show whether DeskMon is up to date and whether its tools are installed. Below them is what changed in each release.
 
-![Versions window](images/versions.png?v=1.84.0)
+![Versions window](images/versions.png?v=1.85.0)
 
 ## Good to know
 
