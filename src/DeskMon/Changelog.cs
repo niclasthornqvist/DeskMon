@@ -39,6 +39,16 @@ public static class Changelog
 
     public static readonly Release[] Releases =
     {
+        new("1.86.0", "2026-12-08",
+            "Tray: a shaded tray icon and widget backdrop - lit glass tile with a soft shadow, bars in tracks with their peaks, and a history trace behind",
+            "Pictures: docked beside the notes, the two windows join into one - the gap between them is filled with an accent seam down it, and the corners on the joined side are square",
+            "FPS: the in-game overlay is a small one-line strip - FPS, CPU and GPU load with coloured labels and dividers on a dark see-through panel",
+            "FPS: the in-game overlay shows the game's lowest FPS (LOW) beside the live figure, draws FPS larger, sits closer to the top-right corner, and has a shaded panel with a violet accent stripe, shadowed text and new label colours (no green, so labels stand apart from the values) - LOW ignores the first 10 seconds of loading",
+            "Fixes: in the unfolded GPU list, Hot Spot and Memory Junction no longer turn amber or red at normal temperatures - they run hotter than the core by design, so they now go amber at 95 °C and red at 105",
+            "Fixes: the little bars in unfolded lists take a new theme or accent colour at once, not after a restart",
+            "Fixes: the widget's thin inner edge line follows the widget's own colour, so a dark widget with light windows keeps a dark line",
+            "Fixes: a session's first timeline point no longer names what was busy beside the game before it",
+            "Speed: changing settings and folding sections make fewer new brushes for the unfolded lists and the widget's edge"),
         new("1.85.0", "2026-12-08",
             "Widget: a bevelled glass edge with soft accent brackets on the corners - the border is lit along the top and fades toward the bottom, with a thin dark line inside it and a soft sheen along the top",
             "Widget: the toolbar buttons (HW, LOG, NOTES...) are a little wider, and lift with a fading glow and an accent underline under the mouse",

@@ -237,6 +237,10 @@ public sealed class TrayIcon : IDisposable
     /// <summary>
     /// Draws the icon rather than shipping an .ico: a dark rounded tile with
     /// three bars, echoing the widget's meters so it is recognisable at 16px.
+    /// Shaded as if lit from above - the same light the widget's glass edge
+    /// has - so it looks like a part of the widget rather than a flat badge.
+    /// Every detail is a gradient or a faint line: anything harder would turn
+    /// to noise when Windows shrinks it to 16 px.
     /// </summary>
     private Drawing.Icon BuildIcon()
     {
@@ -246,17 +250,43 @@ public sealed class TrayIcon : IDisposable
             canvas.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
             canvas.Clear(Drawing.Color.Transparent);
 
-            using var panel = new Drawing.SolidBrush(Drawing.Color.FromArgb(0xF2, 0x15, 0x17, 0x1C));
-            using var edge = new Drawing.Pen(Drawing.Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF));
+            // A pixel of shadow under the tile, so it lifts off a light taskbar
+            // instead of melting into a dark one at the edges.
+            using var shadowPath = RoundedRectangle(1, 2, 29, 29, 7);
+            using var shadow = new Drawing.SolidBrush(Drawing.Color.FromArgb(0x70, 0, 0, 0));
+            canvas.FillPath(shadow, shadowPath);
+
+            // Gradients are given a rectangle a pixel taller than what they
+            // fill: GDI+ wraps the gradient's last row round to its first,
+            // which left a bright line along the bottom edge.
             using var path = RoundedRectangle(1, 1, 29, 29, 7);
+            using var panel = new Drawing.Drawing2D.LinearGradientBrush(
+                new Drawing.RectangleF(1, 0, 29, 32),
+                Drawing.Color.FromArgb(0xF8, 0x2C, 0x32, 0x3D), Drawing.Color.FromArgb(0xF8, 0x0E, 0x10, 0x14), 90f);
             canvas.FillPath(panel, path);
+
+            // The rim brightest along the top, fading down the sides - the bevel.
+            using var rimLight = new Drawing.Drawing2D.LinearGradientBrush(
+                new Drawing.RectangleF(1, 0, 29, 32),
+                Drawing.Color.FromArgb(0xA0, 0xFF, 0xFF, 0xFF), Drawing.Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF), 90f);
+            using var edge = new Drawing.Pen(rimLight, 1f);
             canvas.DrawPath(edge, path);
 
-            // Short, medium, tall - reads as a meter even when tiny.
-            using var bar = new Drawing.SolidBrush(Drawing.Color.FromArgb(0xFF, 0x4A, 0xDE, 0x80));
-            canvas.FillRectangle(bar, 7, 19, 4, 6);
-            canvas.FillRectangle(bar, 14, 13, 4, 12);
-            canvas.FillRectangle(bar, 21, 8, 4, 17);
+            // Short, medium, tall - reads as a meter even when tiny. Each in a
+            // faint full-height track, as the widget's bars sit in theirs, and
+            // shaded from a light green top down to a deep one. One brush for
+            // all three, so the tallest reaches the lightest green.
+            using var track = new Drawing.SolidBrush(Drawing.Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
+            using var bar = new Drawing.Drawing2D.LinearGradientBrush(
+                new Drawing.RectangleF(0, 7, 32, 19),
+                Drawing.Color.FromArgb(0xFF, 0xBB, 0xF7, 0xD0), Drawing.Color.FromArgb(0xFF, 0x16, 0xA3, 0x4A), 90f);
+            using var gloss = new Drawing.SolidBrush(Drawing.Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF));
+            foreach (var (x, top) in new[] { (7, 19), (14, 13), (21, 8) })
+            {
+                canvas.FillRectangle(track, x, 7, 4, 18);
+                canvas.FillRectangle(bar, x, top, 4, 25 - top);
+                canvas.FillRectangle(gloss, x, top, 4, 1);   // a lit top edge on each bar
+            }
         }
 
         IntPtr handle = bitmap.GetHicon();

@@ -85,7 +85,9 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
     public Brush StripeBrush => _index % 2 == 1 ? _theme.Shade(0x08) : Brushes.Transparent;
 
     /// <summary>An accent edge down the card's left, as the hover strip has - it ties the card to its row.</summary>
-    public Brush CardEdgeBrush => _theme.AccentAt(0x80);
+    // The theme's shared brush, not AccentAt: that made a new brush per line
+    // on every settings keystroke, each Refresh reading it again.
+    public Brush CardEdgeBrush => _theme.DetailEdge;
 
     // --- The little bar ------------------------------------------------------
 
@@ -109,11 +111,12 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
     {
         2 => _theme.Crit,
         1 => _theme.Warn,
-        _ => _calmBar ??= _theme.AccentAt(0xB0),
+        // Read from the theme each time rather than cached here: a copy kept
+        // in the line stayed in the old accent after a theme change, while
+        // the card edge beside it took the new one. The theme makes it once
+        // per look, so this still builds nothing when a value moves.
+        _ => _theme.DetailBar,
     };
-
-    /// <summary>Made once: AccentAt builds a new brush each call, and this is read whenever a value moves.</summary>
-    private Brush? _calmBar;
 
     /// <summary>With the widget's bars, so turning those off leaves the list as plain as the rows.</summary>
     public System.Windows.Visibility BarVisibility
@@ -139,9 +142,14 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
             }
             else if (_metric is { } metric)
             {
-                double span = metric.Max - metric.Min;
+                // A sensor built to run above the row's own gets limits of its
+                // own - see RunsHot - or it read amber or red on a card that
+                // was fine. Its bar's range ends with them, so it isn't pinned
+                // full either.
+                var (warn, crit, max) = RunsHot(reading.Name) ?? (metric.Warn, metric.Crit, metric.Max);
+                double span = max - metric.Min;
                 fraction = span > 0 ? (value - metric.Min) / span : 0;
-                level = metric.Exceeds(value, metric.Crit) ? 2 : metric.Exceeds(value, metric.Warn) ? 1 : 0;
+                level = metric.Exceeds(value, crit) ? 2 : metric.Exceeds(value, warn) ? 1 : 0;
             }
         }
 
@@ -162,6 +170,21 @@ public sealed class DetailRow : INotifyPropertyChanged, IPanelRow
             Announce(nameof(ValueBrush));
         }
     }
+
+    /// <summary>
+    /// Limits for the graphics card's sensors that run hotter than its core
+    /// by design, or null for one that goes by the row's. Measured against
+    /// the core's 78 / 85 °C, the hot spot - 10-15 K above the core - turned
+    /// amber or red in an ordinary game. The hot spot throttles at about
+    /// 105-110 °C and GDDR6X memory is rated to about 110, so amber at 95
+    /// and red at 105 still warn before either slows down. By name, as the
+    /// library reports them: "GPU Hot Spot", "GPU Memory Junction".
+    /// </summary>
+    private static (double Warn, double Crit, double Max)? RunsHot(string name)
+        => name.Contains("Hot Spot", System.StringComparison.OrdinalIgnoreCase)
+           || name.Contains("Memory Junction", System.StringComparison.OrdinalIgnoreCase)
+            ? (95, 105, 110)
+            : null;
 
     private void Announce(string name)
     {

@@ -84,10 +84,16 @@ public sealed class Banner
             OpacityMask = mask,
         };
 
+        // Each corner on its own: docked, the notes and pictures panels have
+        // the joined side's corners squared, and following the top-left alone
+        // squared the picture's other corners too, poking out of the round ones.
         void FitCorners()
         {
-            double inner = Math.Max(0, panel.CornerRadius.TopLeft - 1);
-            _layer.CornerRadius = height is null ? new CornerRadius(inner) : new CornerRadius(inner, inner, 0, 0);
+            var c = panel.CornerRadius;
+            double Inner(double radius) => Math.Max(0, radius - 1);
+            _layer.CornerRadius = height is null
+                ? new CornerRadius(Inner(c.TopLeft), Inner(c.TopRight), Inner(c.BottomRight), Inner(c.BottomLeft))
+                : new CornerRadius(Inner(c.TopLeft), Inner(c.TopRight), 0, 0);
         }
         FitCorners();
         System.ComponentModel.DependencyPropertyDescriptor

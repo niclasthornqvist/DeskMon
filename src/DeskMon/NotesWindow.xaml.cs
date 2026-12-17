@@ -374,6 +374,37 @@ public partial class NotesWindow : PanelWindow
         _settings.Save();
     }
 
+    /// <summary>
+    /// Which side the pictures window is joined to: true for the left, false
+    /// for the right, null when it isn't. Kept so a theme change, which
+    /// rounds every corner, can square that side again.
+    /// </summary>
+    private bool? _picturesOnLeft;
+
+    /// <summary>
+    /// Called by the pictures window as it docks or lets go. The joined side's
+    /// corners are squared, so the two panels and the seam between them make
+    /// one shape - rounded, they left a notch at each end of the seam.
+    /// </summary>
+    public void JoinPictures(bool? onLeft)
+    {
+        if (_picturesOnLeft == onLeft)
+            return;   // the pictures window docks on every move of the pair
+        _picturesOnLeft = onLeft;
+        SquareJoinedSide();
+    }
+
+    private void SquareJoinedSide()
+    {
+        double r = _theme.Corner.TopLeft;
+        Panel.CornerRadius = _picturesOnLeft switch
+        {
+            true => new CornerRadius(0, r, r, 0),
+            false => new CornerRadius(r, 0, 0, r),
+            null => _theme.Corner,
+        };
+    }
+
     private void ApplyTheme()
     {
         var background = _theme.NotesBackground;
@@ -383,6 +414,9 @@ public partial class NotesWindow : PanelWindow
         Panel.Background = background;
         Panel.BorderBrush = _theme.Border;
         _theme.Dress(Panel);
+        // Dress rounded every corner again: the side the pictures window is
+        // joined to stays square - see JoinPictures.
+        SquareJoinedSide();
         Sidebar.BorderBrush = _theme.Separator;
         ListFoot.BorderBrush = _theme.Separator;
         // The colours and sizes of a list row's name and detail (BuildList),

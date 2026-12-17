@@ -1570,6 +1570,10 @@ public partial class MainWindow : Window
                     snapshot.GameGpuLoad = snapshot.GpuLoad;
                     snapshot.Ping = _ping.Latest;
 
+                    // The overlay's CPU and GPU from this read rather than a
+                    // read of its own - see FpsOverlayWindow.SetLoads.
+                    _overlay?.SetLoads(snapshot.CpuLoad, snapshot.GpuLoad);
+
                     // So a first start's shader compile counts as loading -
                     // see FrameStats' "Compiling shaders".
                     FrameStats.CompilingNow = FrameStats.LooksLikeCompiling(snapshot.CpuLoad, snapshot.GpuLoad);

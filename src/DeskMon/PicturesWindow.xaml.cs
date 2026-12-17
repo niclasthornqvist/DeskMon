@@ -155,6 +155,18 @@ public partial class PicturesWindow : PanelWindow
         // picture behind both read as one window split in two.
         _banner = new Banner(Panel, height: 200);
         _banner.Show(GameArt.Motif.Photos);
+
+        // The seam goes beside the panel, not in it: it fills the gap to the
+        // notes, outside the panel's border. So the window's content becomes
+        // a grid holding both. Before ApplyTheme, which places it.
+        _seam = new Ui.DockSeam(_theme) { Visibility = Visibility.Collapsed };
+        var panel = Panel;
+        Content = null;
+        var root = new Grid();
+        root.Children.Add(panel);
+        root.Children.Add(_seam);
+        Content = root;
+
         ApplyTheme();
 
         // The tiles are drawn in the theme's colours, so they are drawn again -
@@ -241,12 +253,21 @@ public partial class PicturesWindow : PanelWindow
         _notes.LocationChanged += (_, _) => Dock();
         _notes.SizeChanged += (_, _) => Dock();
         _notes.StateChanged += (_, _) => Dock();
+        // Its own too: maximised, it lets go of the notes, and the seam would
+        // hang off the edge of the screen; restored, it docks again.
+        StateChanged += (_, _) => Dock();
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible)
             {
                 _sideChosen = false;   // pick the side afresh each time it opens
                 Dock();
+            }
+            else
+            {
+                // Put away: the notes get their round corners back, or they'd
+                // be left squared on a side with nothing joined to it.
+                ShowJoint(false);
             }
         };
     }
@@ -259,7 +280,7 @@ public partial class PicturesWindow : PanelWindow
     // and resizing either's height resizes both; its outer edge still sets its
     // own width.
 
-    /// <summary>The space between the two panels, so they read as a pair rather than one frame with a seam.</summary>
+    /// <summary>The space between the two panels, which the seam fills - see Ui/DockSeam.</summary>
     private const double DockGap = 6;
 
     /// <summary>
@@ -267,9 +288,70 @@ public partial class PicturesWindow : PanelWindow
     /// between their panels. With the theme's glow on, each panel sits in from
     /// its window's edge to leave the glow room (UiTheme.GlowRoom), which
     /// pushed the panels 22 px apart; the windows overlap by that room instead,
-    /// glow over glow, and the panels stay where they were.
+    /// glow over glow, and the panels stay where they were. This window's
+    /// side is <see cref="FacingRoom"/>, which may be more than the glow's.
     /// </summary>
-    private double WindowGap => DockGap - _theme.GlowRoom.Left - _theme.GlowRoom.Right;
+    private double WindowGap => DockGap - _theme.GlowRoom.Left - FacingRoom;
+
+    // --- The seam ------------------------------------------------------------
+    //
+    // Docked, the gap is filled and the facing corners of both panels are
+    // squared, so the pair is one shape with a seam down it - see
+    // Ui/DockSeam. With only the gap it looked like a window floating beside
+    // the notes; two small hinges across it still did.
+
+    private readonly Ui.DockSeam _seam;
+
+    /// <summary>
+    /// The see-through room on the side facing the notes, between this
+    /// window's edge and its panel: the gap and the seam's reach - or the
+    /// glow's room, where that is more. With the glow off there was no room
+    /// outside the panel at all, and the seam had nowhere to be drawn.
+    /// </summary>
+    private double FacingRoom => Math.Max(_theme.GlowRoom.Left, DockGap + Ui.DockSeam.Reach);
+
+    /// <summary>Docked with the seam showing - kept so a theme change, which resets the panel's margin and corners, can put them back.</summary>
+    private bool _jointShown;
+
+    /// <summary>
+    /// The panels' margin and corners and the seam, for docked or not.
+    /// Docked, the side facing the notes gets <see cref="FacingRoom"/> with
+    /// the seam in it, and that side's corners are squared on both panels -
+    /// rounded corners either side of a filled gap left a notch at its top
+    /// and bottom, and the pair still read as two shapes. Not docked -
+    /// maximised, hidden, or the notes put away - both are as any window.
+    /// </summary>
+    private void ShowJoint(bool docked)
+    {
+        _jointShown = docked;
+        var glow = _theme.GlowRoom;
+        double room = FacingRoom;
+        double r = _theme.Corner.TopLeft;
+
+        Panel.Margin = !docked ? glow
+            : _onLeft ? new Thickness(glow.Left, glow.Top, room, glow.Bottom)
+                      : new Thickness(room, glow.Top, glow.Right, glow.Bottom);
+        Panel.CornerRadius = !docked ? _theme.Corner
+            : _onLeft ? new CornerRadius(r, 0, 0, r)
+                      : new CornerRadius(0, r, r, 0);
+
+        // The notes square the side facing this window: its left when this
+        // sits on their left.
+        _notes.JoinPictures(docked ? _onLeft : null);
+
+        _seam.Visibility = docked ? Visibility.Visible : Visibility.Collapsed;
+        if (!docked)
+            return;
+
+        // Level with the panel top and bottom, so the seam runs the panels'
+        // full height; across the gap from side to side.
+        double inset = room - DockGap - Ui.DockSeam.Reach;
+        _seam.Width = DockGap + 2 * Ui.DockSeam.Reach;
+        _seam.HorizontalAlignment = _onLeft ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        _seam.Margin = _onLeft
+            ? new Thickness(0, glow.Top, inset, glow.Bottom)
+            : new Thickness(inset, glow.Top, 0, glow.Bottom);
+    }
 
     /// <summary>
     /// Somewhere it should not dock over - the widget, set by it. Null, or a
@@ -302,9 +384,18 @@ public partial class PicturesWindow : PanelWindow
     /// <summary>Puts it against the notes' side, as tall as them. Nothing while either is hidden, maximised or minimised.</summary>
     private void Dock()
     {
-        if (_resizing || !IsVisible || !_notes.IsVisible
-            || _notes.WindowState != WindowState.Normal || WindowState != WindowState.Normal)
+        // Mid-resize, left as it is: the seam stays while an edge is dragged.
+        if (_resizing)
             return;
+
+        // Not docked: the seam goes, or it'd hang beside a maximised window
+        // or one with no notes next to it.
+        if (!IsVisible || !_notes.IsVisible
+            || _notes.WindowState != WindowState.Normal || WindowState != WindowState.Normal)
+        {
+            ShowJoint(false);
+            return;
+        }
 
         var area = WorkAreaOf(_notes);
         double width = Width;
@@ -348,6 +439,10 @@ public partial class PicturesWindow : PanelWindow
         {
             _docking = false;
         }
+
+        // After the side is settled: the seam and the room for it go on the
+        // side now facing the notes.
+        ShowJoint(true);
     }
 
     /// <summary>
@@ -1593,6 +1688,10 @@ public partial class PicturesWindow : PanelWindow
         Panel.Background = _theme.NotesBackground;
         Panel.BorderBrush = _theme.Border;
         _theme.Dress(Panel);
+        // Dress set the margin to the glow's room all round: the docked side's
+        // room and squared corners put back, and the seam in the new colours.
+        ShowJoint(_jointShown);
+        _seam.Refresh();
         HeaderRule.Background = _theme.Separator;
 
         TitleText.Foreground = _theme.Section;

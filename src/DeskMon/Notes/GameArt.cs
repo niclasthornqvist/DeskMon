@@ -852,28 +852,112 @@ public static class GameArt
 
             case Motif.DeskMon:
             {
+                // A CPU trace along the bottom, as a history graph would draw
+                // it, its area shaded down to nothing, on faint grid lines.
+                // Detail that says "monitor" without competing with the tile;
+                // drawn first so it stays behind everything else. It starts
+                // and ends on the canvas's sides, which the drifting widget
+                // tiles mirrored, so the mirrored copies join into one line.
+                var grid = new GeometryGroup();
+                for (double y = 620; y <= 780; y += 40)
+                    grid.Children.Add(new LineGeometry(new Point(0, y), new Point(600, y)));
+                group.Children.Add(new GeometryDrawing(null, new Pen(new SolidColorBrush(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF)), 2), grid));
+
+                const string trace = "M 0,700 L 40,684 L 80,692 L 120,652 L 160,668 L 200,640 L 240,664 " +
+                                     "L 280,626 L 320,650 L 360,612 L 400,642 L 440,628 L 480,664 L 520,640 L 560,676 L 600,660";
+                var area = new LinearGradientBrush(Color.FromArgb(0x38, 0x4A, 0xDE, 0x80), Color.FromArgb(0, 0x4A, 0xDE, 0x80), 90);
+                group.Children.Add(new GeometryDrawing(area, null, Geometry.Parse(trace + " L 600,800 L 0,800 Z")));
+                group.Children.Add(new GeometryDrawing(null,
+                    new Pen(new SolidColorBrush(Color.FromArgb(0x70, 0x4A, 0xDE, 0x80)), 4) { LineJoin = PenLineJoin.Round },
+                    Geometry.Parse(trace)));
+
                 // The tray icon, large: a rounded tile, three bars short to
                 // tall in the meters' green. Tilted a touch, so it reads as a
-                // backdrop rather than a button.
+                // backdrop rather than a button. Shaded the way the tray icon
+                // is - lit from above - so the two are plainly the same mark.
                 var tilt = new RotateTransform(-8, 330, 300);
-                Add(new RectangleGeometry(new Rect(200, 170, 260, 260), 56, 56) { Transform = tilt });
+                var tileBox = new Rect(200, 170, 260, 260);
+                var tile = new RectangleGeometry(tileBox, 56, 56) { Transform = tilt };
 
-                var green = new SolidColorBrush(Color.FromArgb(0x70, 0x4A, 0xDE, 0x80));
+                // A soft shadow below and right of the tile: rings growing
+                // outwards, each only outside the tile - the tile is see-through,
+                // and a shadow under it as well would muddy its own shading.
+                // Rings rather than a blur effect, which a frozen DrawingImage can't carry.
+                var shade = new SolidColorBrush(Color.FromArgb(0x12, 0, 0, 0));
+                for (int i = 1; i <= 5; i++)
+                {
+                    double grow = i * 6;
+                    var ring = new RectangleGeometry(new Rect(tileBox.X - grow + 10, tileBox.Y - grow + 24,
+                                                              tileBox.Width + 2 * grow, tileBox.Height + 2 * grow),
+                                                     56 + grow, 56 + grow) { Transform = tilt };
+                    group.Children.Add(new GeometryDrawing(shade, null, Geometry.Combine(ring, tile, GeometryCombineMode.Exclude, null)));
+                }
+
+                // Glass: lighter at the top left, nearly clear at the bottom
+                // right, with a rim that is brightest along the top edge.
+                var glass = new LinearGradientBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x06, 0xFF, 0xFF, 0xFF),
+                                                    new Point(0, 0), new Point(1, 1));
+                var rim = new Pen(new LinearGradientBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF), 90), 6);
+                group.Children.Add(new GeometryDrawing(glass, rim, tile));
+
+                // The sheen on its upper part: the tile cut by a wide ellipse
+                // above it, fading downwards. And an inner bevel line, so the
+                // edge reads as thickness rather than an outline.
+                var sheen = Geometry.Combine(tile, new EllipseGeometry(new Point(330, 150), 230, 150) { Transform = tilt },
+                                             GeometryCombineMode.Intersect, null);
+                group.Children.Add(new GeometryDrawing(
+                    new LinearGradientBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF), Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 90), null, sheen));
+                group.Children.Add(new GeometryDrawing(null, new Pen(new SolidColorBrush(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF)), 2),
+                    new RectangleGeometry(new Rect(214, 184, 232, 232), 44, 44) { Transform = tilt }));
+
+                // Each bar in a faint full-height track, with its peak marked
+                // above it - the widget's meters, bar and peak, as they look.
+                var tracks = new GeometryGroup { Transform = tilt };
+                var peaks = new GeometryGroup { Transform = tilt };
                 var bars = new GeometryGroup { Transform = tilt };
-                bars.Children.Add(new RectangleGeometry(new Rect(250, 330, 40, 60), 8, 8));
-                bars.Children.Add(new RectangleGeometry(new Rect(310, 270, 40, 120), 8, 8));
-                bars.Children.Add(new RectangleGeometry(new Rect(370, 210, 40, 180), 8, 8));
+                var gloss = new GeometryGroup { Transform = tilt };
+                foreach (var (x, top, peak) in new[] { (250.0, 330.0, 296.0), (310.0, 270.0, 236.0), (370.0, 210.0, 200.0) })
+                {
+                    tracks.Children.Add(new RectangleGeometry(new Rect(x, 190, 40, 200), 8, 8));
+                    bars.Children.Add(new RectangleGeometry(new Rect(x, top, 40, 390 - top), 8, 8));
+                    gloss.Children.Add(new RectangleGeometry(new Rect(x + 6, top + 6, 10, 390 - top - 12), 5, 5));
+                    peaks.Children.Add(new LineGeometry(new Point(x + 6, peak), new Point(x + 34, peak)));
+                }
+                group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF)), null, tracks));
+
+                // One gradient across all three, fixed to the canvas rather than
+                // to each bar, so the taller a bar the lighter its top gets.
+                var green = new LinearGradientBrush(Color.FromArgb(0xA0, 0xBB, 0xF7, 0xD0), Color.FromArgb(0x70, 0x16, 0xA3, 0x4A), 90)
+                {
+                    MappingMode = BrushMappingMode.Absolute,
+                    StartPoint = new Point(0, 200),
+                    EndPoint = new Point(0, 400),
+                };
                 group.Children.Add(new GeometryDrawing(green, null, bars));
+                group.Children.Add(new GeometryDrawing(
+                    new LinearGradientBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF), Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 90), null, gloss));
+                group.Children.Add(new GeometryDrawing(null,
+                    new Pen(new SolidColorBrush(Color.FromArgb(0xA0, 0xBB, 0xF7, 0xD0)), 6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round },
+                    peaks));
 
                 // The name under it, as outlines so it needs no font at draw time.
+                // A dark copy a little down and right first, as its shadow, and
+                // the letters themselves shaded light to dim top to bottom.
                 var name = new FormattedText("DeskMon", System.Globalization.CultureInfo.InvariantCulture,
                                              FlowDirection.LeftToRight,
                                              new Typeface(new FontFamily("Bahnschrift, Segoe UI"), FontStyles.Normal,
                                                           FontWeights.SemiBold, FontStretches.Normal),
                                              92, Brushes.White, 1.0);
-                var letters = name.BuildGeometry(new Point(330 - name.Width / 2, 470));
+                var origin = new Point(330 - name.Width / 2, 470);
+                var letterShadow = name.BuildGeometry(new Point(origin.X + 4, origin.Y + 6));
+                letterShadow.Transform = tilt;
+                group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x45, 0, 0, 0)), null, letterShadow));
+
+                var letters = name.BuildGeometry(origin);
                 letters.Transform = tilt;
-                group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF)), null, letters));
+                group.Children.Add(new GeometryDrawing(
+                    new LinearGradientBrush(Color.FromArgb(0x78, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF), 90),
+                    new Pen(new SolidColorBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF)), 1.5), letters));
                 break;
             }
 

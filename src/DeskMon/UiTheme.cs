@@ -55,6 +55,9 @@ public sealed class UiTheme
     public void Apply(AppSettings settings)
     {
         Background = Make(settings.BackgroundColor, "#D9121216");
+        // On every Apply, not only on a new look: a cheap test, and the
+        // widget's colour must be followed even if the signature missed it.
+        WidgetIsLight = Luminance(Parse(settings.BackgroundColor, "#D9121216")) > 0.5;
         Border = Make(settings.BorderColor, "#33FFFFFF");
         Label = Make(settings.LabelColor, "#FF9AA4B2");
         Header = Make(settings.HeaderColor, "#FF7F8A9B");
@@ -190,6 +193,24 @@ public sealed class UiTheme
     public Brush AccentLit { get; private set; } = Brushes.Transparent;
     public Brush AccentSoft { get; private set; } = Brushes.Transparent;
 
+    /// <summary>
+    /// A calm little bar in an unfolded list, and the accent edge down the
+    /// list's card - see Metrics.DetailRow. On the theme rather than in each
+    /// line: a line that kept its own copy stayed in the old accent after a
+    /// theme change, and one made per read was a new brush per line on every
+    /// settings keystroke.
+    /// </summary>
+    public Brush DetailBar { get; private set; } = Brushes.Transparent;
+    public Brush DetailEdge { get; private set; } = Brushes.Transparent;
+
+    /// <summary>
+    /// The widget's own background is pale - unlike <see cref="IsLight"/>,
+    /// which goes by the windows' colour. For what is drawn straight onto the
+    /// widget's edge (Ui.WidgetEdge): a custom look can pair a dark widget
+    /// with light windows, and the edge then took the windows' side.
+    /// </summary>
+    public bool WidgetIsLight { get; private set; }
+
     /// <summary>A solid, slightly lifted window colour, for menus, tooltips and the chart's empty slots.</summary>
     public Brush Popup { get; private set; } = Brushes.Transparent;
 
@@ -268,6 +289,12 @@ public sealed class UiTheme
         Accent = Solid(AccentColor);
         AccentLit = Solid(Lighten(AccentColor, 0.35));
         AccentSoft = AccentAt(0x40);
+
+        // The unfolded lists' accents, made here once per look and shared by
+        // every line - see DetailBar. Here, with AccentColor, so a new accent
+        // reaches them on the same Refresh that repaints the rows.
+        DetailBar = AccentAt(0xB0);
+        DetailEdge = AccentAt(0x80);
 
         // Solid: a popup's own window can't be relied on to be see-through.
         var solid = Color.FromRgb(window.R, window.G, window.B);

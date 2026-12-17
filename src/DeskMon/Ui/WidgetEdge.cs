@@ -69,7 +69,23 @@ public sealed class WidgetEdge : FrameworkElement
     }
 
     /// <summary>Redraws for a theme or corner radius change - neither moves the layout, so nothing else would.</summary>
-    public void Refresh() => InvalidateVisual();
+    // The kept pens and sheen are let go too: they hold the old accent and
+    // the old light or dark, and OnRender makes them again from the theme.
+    public void Refresh()
+    {
+        _innerPen = null;
+        _bracketPen = null;
+        _sheen = null;
+        InvalidateVisual();
+    }
+
+    // Kept between renders and remade only by Refresh (the sheen also for a
+    // new band height): the widget redraws this on every frame of an
+    // animated fold, as its size changes, and each frame built them anew.
+    private Pen? _innerPen;
+    private Pen? _bracketPen;
+    private Brush? _sheen;
+    private double _sheenBand;
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -85,24 +101,34 @@ public sealed class WidgetEdge : FrameworkElement
         // Kept faint: it is laid over the toolbar's text, which must still
         // read. Drawn first so the dark line and brackets stay crisp on top.
         double band = Math.Min(Sheen, h / 2);
-        var sheen = new LinearGradientBrush(new GradientStopCollection
+        if (_sheen is null || band != _sheenBand)
         {
-            new(Color.FromArgb(0x1C, 255, 255, 255), 0),
-            new(Color.FromArgb(0x0A, 255, 255, 255), 0.4),
-            new(Color.FromArgb(0x00, 255, 255, 255), 1),
-        }, new Point(0, 2), new Point(0, 2 + band)) { MappingMode = BrushMappingMode.Absolute };
-        sheen.Freeze();
+            var sheen = new LinearGradientBrush(new GradientStopCollection
+            {
+                new(Color.FromArgb(0x1C, 255, 255, 255), 0),
+                new(Color.FromArgb(0x0A, 255, 255, 255), 0.4),
+                new(Color.FromArgb(0x00, 255, 255, 255), 1),
+            }, new Point(0, 2), new Point(0, 2 + band)) { MappingMode = BrushMappingMode.Absolute };
+            sheen.Freeze();
+            _sheen = sheen;
+            _sheenBand = band;
+        }
         double sr = Math.Max(0, r - 2);
-        dc.DrawRoundedRectangle(sheen, null, new Rect(2, 2, w - 4, h - 4), sr, sr);
+        dc.DrawRoundedRectangle(_sheen, null, new Rect(2, 2, w - 4, h - 4), sr, sr);
 
         // The dark line: 1 px at 1..2, just inside the border, so the edge
         // still separates from a bright wallpaper or game behind it. White on
-        // a light theme, where a dark line would just thicken the border.
-        var inner = new Pen(new SolidColorBrush(_theme.IsLight ? Color.FromArgb(0x99, 255, 255, 255)
-                                                               : Color.FromArgb(0x59, 0, 0, 0)), 1);
-        inner.Freeze();
+        // a light widget, where a dark line would just thicken the border -
+        // the widget's own colour, not the windows' (UiTheme.IsLight): this
+        // is drawn over the widget, and a custom look can pair the two apart.
+        if (_innerPen is null)
+        {
+            _innerPen = new Pen(new SolidColorBrush(_theme.WidgetIsLight ? Color.FromArgb(0x99, 255, 255, 255)
+                                                                         : Color.FromArgb(0x59, 0, 0, 0)), 1);
+            _innerPen.Freeze();
+        }
         double ir = Math.Max(0, r - 1.5);
-        dc.DrawRoundedRectangle(null, inner, new Rect(1.5, 1.5, w - 3, h - 3), ir, ir);
+        dc.DrawRoundedRectangle(null, _innerPen, new Rect(1.5, 1.5, w - 3, h - 3), ir, ir);
 
         // The brackets: 2 px centred on 1, covering the border and the dark
         // line, in the heading accent so the frame matches the section titles
@@ -110,8 +136,11 @@ public sealed class WidgetEdge : FrameworkElement
         // a very short widget doesn't get brackets that meet in the middle.
         double br = Math.Max(0, r - 1);
         double leg = Math.Max(0, Math.Min(Leg, Math.Min(w, h) / 2 - br - 4));
-        var pen = new Pen(_theme.SectionAccent, 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        pen.Freeze();
+        if (_bracketPen is null)
+        {
+            _bracketPen = new Pen(_theme.SectionAccent, 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            _bracketPen.Freeze();
+        }
 
         var geometry = new StreamGeometry();
         using (var g = geometry.Open())
@@ -140,7 +169,7 @@ public sealed class WidgetEdge : FrameworkElement
         // Toned down: at full strength the accent outshone the readings and
         // drew the eye to the corners instead of the numbers.
         dc.PushOpacity(BracketOpacity);
-        dc.DrawGeometry(null, pen, geometry);
+        dc.DrawGeometry(null, _bracketPen, geometry);
         dc.Pop();
     }
 }

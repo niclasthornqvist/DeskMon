@@ -81,7 +81,19 @@ internal sealed class BusyWatch : IDisposable
             var now = GameStartCheck.Sample(pid);
             var at = _clock.Elapsed;
             if (_before is { } before && (at - _beforeAt).TotalSeconds is var seconds and > 0)
+            {
                 _latest = Describe(now.Values, before, seconds);
+
+                // Run may have moved on to another game, or stopped, while this
+                // look was under way - and cleared _latest before the line above
+                // wrote it back, so the next session's first point named what was
+                // busy beside the last game. Checked after the write, not before:
+                // Run sets _pid first, so either it sees the write and clears it,
+                // or this sees the new pid. Only one look runs at a time, so this
+                // can't wipe a figure the new game's own look has made.
+                if (_pid != pid)
+                    _latest = null;
+            }
 
             _before = now;
             _beforeAt = at;

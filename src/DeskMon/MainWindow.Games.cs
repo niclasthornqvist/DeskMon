@@ -305,6 +305,10 @@ public partial class MainWindow
 
         // Placed by this game's window, so it lands on the monitor being played on.
         _overlayAnchor = IntPtr.Zero;
+
+        // The lowest FPS starts over: the overlay outlives a game, and the
+        // last game's worst moment would otherwise show over this one.
+        _overlay?.ResetLowest();
         UpdateOverlay();
 
         // Start the peaks over, so they describe this game rather than
