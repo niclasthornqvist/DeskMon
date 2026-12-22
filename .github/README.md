@@ -67,6 +67,7 @@ winget install Microsoft.DotNet.DesktopRuntime.10
 | See what's new | Click the version number in the top-right corner |
 | Hide the widget or exit | Use the buttons in the top-right corner |
 | Get all the options | Right-click the widget or the notification area icon |
+| Make the widget one line | Click the key with two inward arrows beside hide, or tick *Compact mode* in the right-click menu |
 | Move the widget | Drag it |
 | Fold a section | Click its heading or its arrow |
 | Change the order of the sections | Drag a heading |
@@ -103,6 +104,7 @@ Both keys can be changed in the settings.
 - **A ▼ mark** shows while the CPU is slowing itself down to stay cool.
 - **Folding** is animated. Folded sections stop updating until you open them, which saves work.
 - **Layouts:** sections stacked or side by side, and a separate layout that's used only while a game runs.
+- **Compact mode:** shrinks the widget to one line of small cards: CPU and RAM load, CPU and GPU temperature, and FPS. Each card has a dim label and a bold number with a smaller unit, in the same colours as the full widget. The numbers and units keep their place as values change. Peaks, alerts and session history keep running underneath, and the choice is remembered after a restart.
 - **Look:** a glass edge with lit corners, bar style, thickness up to 40 px and colours, gradient bars, the value inside the bar, renamed headings, a background picture, opacity and always on top.
 - **Clock:** the time, day, date and ISO week number in the toolbar.
 - **Game mode:** the widget fades back while a game runs and stays above borderless games.
