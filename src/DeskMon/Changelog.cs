@@ -39,6 +39,9 @@ public static class Changelog
 
     public static readonly Release[] Releases =
     {
+        new("1.87.0", "2026-12-17",
+            "FPS: the in-game overlay is smaller and easier to read - white figures with small dimmed decimals, bold labels, thin CPU and GPU load bars, and a violet-blue-orange glow line along the bottom in place of the left stripe"),
+
         new("1.86.0", "2026-12-08",
             "Tray: a shaded tray icon and widget backdrop - lit glass tile with a soft shadow, bars in tracks with their peaks, and a history trace behind",
             "Pictures: docked beside the notes, the two windows join into one - the gap between them is filled with an accent seam down it, and the corners on the joined side are square",

@@ -65,6 +65,15 @@ public sealed class FpsOverlayWindow : Window
     private static readonly Brush LowLabel = Frozen(Color.FromRgb(0xFF, 0x6B, 0x7A));
 
     /// <summary>
+    /// The figures, in a near-white rather than the theme's normal colour:
+    /// the strip was made smaller, and at the smaller size the theme green on
+    /// the dark panel lost too much contrast to read at a glance mid-fight.
+    /// White keeps the most contrast and lets the coloured labels and bars
+    /// carry the "which reading is which".
+    /// </summary>
+    private static readonly Brush ValueBrush = Frozen(Color.FromRgb(0xF4, 0xF6, 0xFA));
+
+    /// <summary>
     /// Readings this soon after a reset are not counted toward the lowest: a
     /// game's first seconds are a loading screen or shader compile, and one
     /// 4 FPS reading there would pin the LOW figure for the whole session.
@@ -315,23 +324,26 @@ public sealed class FpsOverlayWindow : Window
 
     private void Redraw()
     {
-        // Half the setting: it was the height of the old big figure, and a
-        // strip of three readings at that size covered half the game's HUD.
-        // Halved, the default 36 gives 18 px text and the old range still
-        // spans small to large.
-        double size = Math.Max(9, Math.Clamp(_settings.FpsOverlaySize, 12, 160) * 0.5);
+        // 0.4 of the setting (was 0.5): the strip still covered too much of
+        // the game. The default 36 now gives ~14 px text; readability is kept
+        // by the brighter figures, smaller decimals and bolder labels rather
+        // than by size. A floor of 8 so the smallest setting stays legible.
+        double size = Math.Max(8, Math.Clamp(_settings.FpsOverlaySize, 12, 160) * 0.4);
 
         // The widest each value is likely to get, so the strip keeps its width
         // as the digits change instead of twitching left and right every tick.
         // FPS is drawn larger than the rest: it is what the overlay is for, so
         // it is the figure the eye should land on first. LOW sits right after
         // it, joined without a divider, since the two read as one FPS group.
+        // The FPS decimals are drawn small so the whole number is what reads;
+        // CPU and GPU get a thin load bar, readable from the corner of the eye
+        // without reading the digits at all.
         var parts = new[]
         {
-            new Strip.Part("FPS", FpsLabel, FpsText(_fps), BrushFor(_fps), "000.0", Scale: 1.25),
-            new Strip.Part("LOW", LowLabel, FpsText(_lowest), BrushFor(_lowest), "000.0", Joined: true),
-            new Strip.Part("CPU", CpuLabel, LoadText(_cpu), BrushFor(_cpu), "100%"),
-            new Strip.Part("GPU", GpuLabel, LoadText(_gpu), BrushFor(_gpu), "100%"),
+            new Strip.Part("FPS", FpsLabel, FpsText(_fps), BrushFor(_fps), "000.0", Scale: 1.3, SmallDecimals: true),
+            new Strip.Part("LOW", LowLabel, FpsText(_lowest), BrushFor(_lowest), "000.0", Joined: true, SmallDecimals: true),
+            new Strip.Part("CPU", CpuLabel, LoadText(_cpu), BrushFor(_cpu), "100%", Fill: _cpu / 100),
+            new Strip.Part("GPU", GpuLabel, LoadText(_gpu), BrushFor(_gpu), "100%", Fill: _gpu / 100),
         };
 
         _strip.Draw(parts, _alert, SafeFont(_settings.FontFamily), size, _theme.Crit,
@@ -405,10 +417,11 @@ public sealed class FpsOverlayWindow : Window
     /// One colour whatever the reading. The FPS used to turn amber and red
     /// with the FPS row's thresholds, but over a game the shifting colour was
     /// more distracting than useful, and the amber was hard to read on light
-    /// HUDs - the loads follow the same rule so the line reads as one.
+    /// HUDs - the loads follow the same rule so the line reads as one. White
+    /// rather than the theme colour - see <see cref="ValueBrush"/>.
     /// </summary>
     private Brush BrushFor(double? value)
-        => value is double ? _theme.Normal : _theme.Unavailable;
+        => value is double ? ValueBrush : _theme.Unavailable;
 
     private static Brush Frozen(Color color)
     {
@@ -448,8 +461,11 @@ public sealed class FpsOverlayWindow : Window
         /// <param name="Widest">The widest the value is likely to get - the room kept for it.</param>
         /// <param name="Scale">The value's size against the others - the headline figure is drawn larger.</param>
         /// <param name="Joined">Follows the part before it without a divider, as one group.</param>
+        /// <param name="Fill">0-1 for a thin bar under the value in the label's colour; null for none.</param>
+        /// <param name="SmallDecimals">Draws ".4" smaller and dimmer, so the whole number is what reads.</param>
         public readonly record struct Part(string Label, Brush LabelBrush, string Value, Brush ValueBrush, string Widest,
-                                           double Scale = 1.0, bool Joined = false);
+                                           double Scale = 1.0, bool Joined = false, double? Fill = null,
+                                           bool SmallDecimals = false);
 
         /// <summary>
         /// Dark but not opaque, so the game still shows faintly through, and
@@ -457,8 +473,9 @@ public sealed class FpsOverlayWindow : Window
         /// out over a bright game. A slight top-to-bottom shade gives it the
         /// same lit-glass feel as the widget instead of a flat grey slab.
         /// </summary>
-        private static readonly Brush PanelBrush = FrozenGradient(Color.FromArgb(0xD8, 0x1E, 0x22, 0x2B),
-                                                                  Color.FromArgb(0xC8, 0x0A, 0x0C, 0x10));
+        // A touch more opaque than before: smaller text needs a calmer background.
+        private static readonly Brush PanelBrush = FrozenGradient(Color.FromArgb(0xE4, 0x1A, 0x1D, 0x26),
+                                                                  Color.FromArgb(0xD8, 0x08, 0x09, 0x0D));
 
         /// <summary>Brighter along the top than the bottom, like light falling on the panel's rim.</summary>
         private static readonly Pen PanelEdge = FrozenPen(FrozenGradient(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF),
@@ -472,11 +489,23 @@ public sealed class FpsOverlayWindow : Window
         /// </summary>
         private static readonly Brush ShadowBrush = Frozen(Color.FromArgb(0xA0, 0x00, 0x00, 0x00));
 
+        /// <summary>The empty part of a load bar: faint, so the filled part is what shows.</summary>
+        private static readonly Brush TrackBrush = Frozen(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+
+        /// <summary>
+        /// The glow line along the bottom edge, running through the three label
+        /// colours. It replaced the violet stripe down the left: it marks the
+        /// strip as DeskMon's just as well, ties the readings' colours
+        /// together, and costs no width.
+        /// </summary>
+        private static readonly Brush GlowBrush = FrozenGlow();
+
         private readonly List<(FormattedText Text, FormattedText Shadow, Point At)> _texts = new();
         private readonly List<Rect> _dividers = new();
+        private readonly List<(Rect Track, Rect Fill, Brush Brush)> _bars = new();
         private Size _size;
         private double _radius;
-        private double _accentWidth;
+        private double _glowHeight;
 
         /// <param name="alert">A line under the readings, right-aligned; null for none.</param>
         public void Draw(IReadOnlyList<Part> parts, string? alert, FontFamily family, double size,
@@ -484,19 +513,23 @@ public sealed class FpsOverlayWindow : Window
         {
             _texts.Clear();
             _dividers.Clear();
+            _bars.Clear();
 
             var bold = new Typeface(family, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
-            var semi = new Typeface(family, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
             // Everything in proportion to the text, so the size setting scales
             // the whole strip and not just the letters inside a fixed box.
-            _accentWidth = Math.Max(2, Math.Round(size * 0.18));
-            double padLeft = _accentWidth + size * 0.55;   // clear of the accent stripe
+            // Tighter than before all round, so the smaller strip is smaller
+            // in its padding too and not just in its letters.
+            _glowHeight = Math.Max(1.5, Math.Round(size * 0.12 * 2) / 2);
+            double padLeft = size * 0.6;
             double padRight = size * 0.6;
-            double padY = size * 0.3;
-            double labelGap = size * 0.3;
-            double divider = size * 1.1;   // the room between two readings, line in its middle
-            double joinGap = size * 0.7;   // between joined parts: closer than a divider, so they read as one
+            double padY = size * 0.25;
+            double labelGap = size * 0.28;
+            double divider = size * 1.0;   // the room between two readings, line in its middle
+            double joinGap = size * 0.65;  // between joined parts: closer than a divider, so they read as one
+            double barHeight = Math.Max(2, Math.Round(size * 0.12));
+            var bars = new List<(double X, double Width, double Fill, Brush Brush)>();
 
             // Laid out from x = 0 first; moved right afterwards if the alert
             // under it is the wider of the two, so both end on the right edge.
@@ -522,16 +555,24 @@ public sealed class FpsOverlayWindow : Window
                 // Labels smaller and lighter than the values, so the numbers
                 // are what the eye lands on; the same size for every label so
                 // the larger FPS doesn't drag its own label up with it.
-                var label = Text(part.Label, semi, size * 0.72, part.LabelBrush, pixelsPerDip);
-                var value = Text(part.Value, bold, valueSize, part.ValueBrush, pixelsPerDip);
-                double room = Math.Max(value.Width, Text(part.Widest, bold, valueSize, part.ValueBrush, pixelsPerDip).Width);
+                // Bold labels (were semi-bold): at the smaller size the thinner
+                // strokes of a semi-bold faded into the panel.
+                var label = Text(part.Label, bold, size * 0.68, part.LabelBrush, pixelsPerDip);
+                var value = Value(part.Value, bold, valueSize, part.ValueBrush, pixelsPerDip, part.SmallDecimals);
+                double room = Math.Max(value.Width, Value(part.Widest, bold, valueSize, part.ValueBrush, pixelsPerDip,
+                                                          part.SmallDecimals).Width);
 
                 // Baselines lined up: the label's smaller text would otherwise
                 // sit high, its top level with the value's.
-                line.Add((label, Text(part.Label, semi, size * 0.72, ShadowBrush, pixelsPerDip), x));
+                line.Add((label, Text(part.Label, bold, size * 0.68, ShadowBrush, pixelsPerDip), x));
                 x += label.Width + labelGap;
-                line.Add((value, Text(part.Value, bold, valueSize, ShadowBrush, pixelsPerDip),
+                line.Add((value, Value(part.Value, bold, valueSize, ShadowBrush, pixelsPerDip, part.SmallDecimals),
                           x + room - value.Width));   // right-aligned in its room, so digits stay put
+
+                // Under the whole room, not just the digits, so the bar keeps
+                // its length as "9%" turns into "90%".
+                if (part.Fill is double fill && !double.IsNaN(fill))
+                    bars.Add((x, room, Math.Clamp(fill, 0, 1), part.LabelBrush));
                 x += room;
 
                 height = Math.Max(height, value.Height);
@@ -555,6 +596,17 @@ public sealed class FpsOverlayWindow : Window
                 _dividers[i] = new Rect(padLeft + shift + d.X, padY + height * 0.22, 1, height * 0.56);
             }
 
+            // Just under the digits' baseline, in the room the line keeps for
+            // descenders - which digits and % never use - so the bars add no
+            // height to the strip.
+            double barTop = padY + baseline + Math.Max(1, size * 0.14);
+            foreach (var (bx, width, fill, brush) in bars)
+            {
+                double left = padLeft + shift + bx;
+                _bars.Add((new Rect(left, barTop, width, barHeight),
+                           new Rect(left, barTop, Math.Round(width * fill), barHeight), brush));
+            }
+
             double totalHeight = padY * 2 + height;
             if (alertText is not null)
             {
@@ -565,7 +617,7 @@ public sealed class FpsOverlayWindow : Window
             }
 
             _size = new Size(Math.Ceiling(innerWidth + padLeft + padRight), Math.Ceiling(totalHeight));
-            _radius = Math.Min(size * 0.45, _size.Height / 2);
+            _radius = Math.Min(size * 0.35, _size.Height / 2);   // squarer than before: crisper, more HUD-like
 
             InvalidateMeasure();
             InvalidateVisual();
@@ -583,19 +635,27 @@ public sealed class FpsOverlayWindow : Window
             var panel = new Rect(0.5, 0.5, _size.Width - 1, _size.Height - 1);
             context.DrawRoundedRectangle(PanelBrush, null, panel, _radius, _radius);
 
-            // The accent stripe down the left, in the FPS colour, clipped to
-            // the panel's rounded shape so it follows the corners instead of
-            // poking square out of them. It marks the strip as DeskMon's at a
-            // glance, apart from the game's own HUD boxes.
+            // The glow line along the bottom, clipped to the panel's rounded
+            // shape so it follows the corners instead of poking square out of
+            // them - see GlowBrush.
             context.PushClip(new RectangleGeometry(panel, _radius, _radius));
-            context.DrawRectangle(FpsLabel, null, new Rect(0, 0, _accentWidth, _size.Height));
+            context.DrawRectangle(GlowBrush, null, new Rect(0, _size.Height - _glowHeight, _size.Width, _glowHeight));
             context.Pop();
 
-            // The edge last, so it runs over the stripe's end too.
+            // The edge last, so it runs over the glow line's ends too.
             context.DrawRoundedRectangle(null, PanelEdge, panel, _radius, _radius);
 
             foreach (var d in _dividers)
                 context.DrawRectangle(DividerBrush, null, d);
+
+            // Rounded ends so a thin bar reads as a gauge, not a stray line.
+            foreach (var (track, fill, brush) in _bars)
+            {
+                double r = track.Height / 2;
+                context.DrawRoundedRectangle(TrackBrush, null, track, r, r);
+                if (fill.Width > 0)
+                    context.DrawRoundedRectangle(brush, null, fill, r, r);
+            }
 
             foreach (var (text, shadow, at) in _texts)
             {
@@ -607,6 +667,40 @@ public sealed class FpsOverlayWindow : Window
         private static FormattedText Text(string text, Typeface typeface, double size, Brush brush, double pixelsPerDip)
             => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                    typeface, size, brush, pixelsPerDip);
+
+        /// <summary>
+        /// A value whose decimals ("120.4" -> ".4") are drawn at two-thirds
+        /// size and dimmed: the decimal was asked for so small changes show,
+        /// but at full size it made the figure as loud as it was long. The
+        /// shadow copy is built the same way so it stays under its digits.
+        /// </summary>
+        private static FormattedText Value(string text, Typeface typeface, double size, Brush brush,
+                                           double pixelsPerDip, bool smallDecimals)
+        {
+            var formatted = Text(text, typeface, size, brush, pixelsPerDip);
+            int dot = smallDecimals ? text.IndexOf('.') : -1;
+            if (dot < 0)
+                return formatted;
+
+            var dim = brush.CloneCurrentValue();
+            dim.Opacity *= 0.6;
+            dim.Freeze();
+
+            formatted.SetFontSize(size * 0.66, dot, text.Length - dot);
+            formatted.SetForegroundBrush(dim, dot, text.Length - dot);
+            return formatted;
+        }
+
+        /// <summary>Violet to blue to orange, left to right - the label colours in order.</summary>
+        private static Brush FrozenGlow()
+        {
+            var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xE0, 0xB8, 0x8C, 0xFF), 0));
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xE0, 0x4F, 0xC3, 0xF7), 0.55));
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xE0, 0xFF, 0xA5, 0x4D), 1));
+            brush.Freeze();
+            return brush;
+        }
 
         private static Brush FrozenGradient(Color top, Color bottom)
         {
