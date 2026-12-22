@@ -994,12 +994,15 @@ public partial class MainWindow : Window
     /// <summary>
     /// Quiets the rows in <paramref name="quiet"/> and wakes every other one -
     /// see MetricRow.SetQuiet. Only the rows whose state changes do anything.
+    /// In compact mode every row stays quiet, whatever the list: none is on
+    /// screen, and a refresh while compact (a game starting) must not wake
+    /// them - see SetCompact.
     /// </summary>
     private void SetQuiet(HashSet<object> quiet)
     {
         foreach (var entry in _allItems)
         {
-            bool hush = quiet.Contains(entry.Item);
+            bool hush = _compact || quiet.Contains(entry.Item);
             if (entry.Item is MetricRow metric)
                 metric.SetQuiet(hush);
             else if (entry.Item is DetailRow detail)
@@ -1554,7 +1557,10 @@ public partial class MainWindow : Window
 
             // The program lists behind RAM and SWAP are the costly part of a
             // read that nothing else uses; kept fresh only while one is open.
-            hub.MemoryListsShown = !_userHidden
+            // Not in compact mode: a list left unfolded is hidden with the
+            // rest, and was still read every tick. The first tick after
+            // leaving reads it again, as after unfolding.
+            hub.MemoryListsShown = !_userHidden && !_compact
                 && _rows.Exists(row => row.IsExpanded && row.Key is "Usage/RAM" or "Usage/SWAP");
 
             var snapshot = await Task.Run(hub.Read);
@@ -1725,6 +1731,13 @@ public partial class MainWindow : Window
     /// </summary>
     private void KeepColumnsInside()
     {
+        // Not while compact: the columns are hidden, but NeededWidth still
+        // holds the full strip's width, far past the compact window - so this
+        // took them for not fitting and remade the rows every 10 s. Leaving
+        // compact mode re-fits them anyway (SetCompact).
+        if (_compact)
+            return;
+
         if (_sectionsPanel is not { Columns: true } panel || !IsVisible)
             return;
 

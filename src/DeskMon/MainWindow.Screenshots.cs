@@ -119,7 +119,15 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            // Logged, and said in the tray when no notes window is on screen
+            // to say it in: a capture or folder failing before Notes() had
+            // made one - the hotkey in a game, the notes not opened this run -
+            // was reported nowhere, and error.log had nothing either. A hidden
+            // notes window only held it in a status line nobody saw.
+            App.Log("taking a screenshot", ex);
             _notes?.ShowMessage("Screenshot failed: " + ex.Message);
+            if (_notes is not { IsVisible: true })
+                _tray?.Notify("DeskMon", "Screenshot failed: " + ex.Message, warning: true);
         }
         finally
         {

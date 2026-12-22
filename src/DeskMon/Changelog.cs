@@ -39,6 +39,15 @@ public static class Changelog
 
     public static readonly Release[] Releases =
     {
+        new("1.89.0", "2026-12-22",
+            "Widget: compact mode redesigned - still one line, with each reading on a small shaded card: a dim label, then a bigger number with a smaller unit",
+            "Fixes: in compact mode the backdrop picture and the corner brackets stay inside the widget's edge",
+            "Fixes: the compact strip keeps one width as its figures change - each number stays right after its label in a slot wide enough for three digits, and the % and °C after it stay in place",
+            "Fixes: compact mode with sections side by side no longer rebuilds the hidden rows every 10 seconds",
+            "Fixes: compact mode no longer reads an unfolded RAM or SWAP program list, or updates the hidden rows, on every tick",
+            "Fixes: a screenshot that fails with no notes window on screen is said in the tray and written to error.log",
+            "Fixes: the in-game FPS overlay redraws with less work - its labels and fixed widths are kept between updates"),
+
         new("1.88.0", "2026-12-22",
             "Widget: a compact mode - the new key beside hide shrinks the widget to one line of CPU and RAM load, CPU and GPU temperature and FPS, and the key on the strip brings the full widget back; also a Compact mode tick in the right-click and tray menus, and remembered after a restart"),
 

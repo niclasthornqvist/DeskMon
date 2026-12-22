@@ -810,30 +810,18 @@
                 </Border>
             </Grid>
 
-            <!-- Compact mode: CPU and RAM load, CPU and GPU temperature and FPS on one line, in
-                 place of the toolbar and every section. Plain text filled in
-                 each tick from the full widget's own rows (see UpdateCompact),
-                 so the numbers, colours and smoothing match it exactly and no
-                 second set of readings is kept. The strip has no background,
-                 so dragging anywhere on it still moves the widget. -->
+            <!-- Compact mode: CPU and RAM load, CPU and GPU temperature and FPS
+                 as one line of small cards, in place of the toolbar and every
+                 section. Each card - a small label, then the number with its
+                 unit - is built in code (see
+                 MainWindow.Compact.cs) and filled each tick from the full
+                 widget's own rows, so the numbers, colours and smoothing match
+                 it exactly and no second set of readings is kept. Hit-test
+                 transparent cards, so dragging anywhere on the strip still
+                 moves the widget. -->
             <StackPanel x:Name="CompactStrip" DockPanel.Dock="Top" Orientation="Horizontal"
                         Visibility="Collapsed">
-                <TextBlock x:Name="CompactCpuLabel" Text="CPU" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,5,0" />
-                <TextBlock x:Name="CompactCpu" FontWeight="Bold" VerticalAlignment="Center" MinWidth="34" />
-                <Border Width="1" Margin="9,2" Background="{DynamicResource Theme.Ov.33}" />
-                <TextBlock x:Name="CompactRamLabel" Text="RAM" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,5,0" />
-                <TextBlock x:Name="CompactRam" FontWeight="Bold" VerticalAlignment="Center" MinWidth="34" />
-                <Border Width="1" Margin="9,2" Background="{DynamicResource Theme.Ov.33}" />
-                <!-- One TEMP heading over both, with small CPU and GPU tags:
-                     a second bold "CPU" label would read as the load again. -->
-                <TextBlock x:Name="CompactTempLabel" Text="TEMP" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0" />
-                <TextBlock x:Name="CompactCpuTempLabel" Text="CPU" Opacity="0.75" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <TextBlock x:Name="CompactTemp" FontWeight="Bold" VerticalAlignment="Center" MinWidth="40" />
-                <TextBlock x:Name="CompactGpuTempLabel" Text="GPU" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,4,0" />
-                <TextBlock x:Name="CompactGpuTemp" FontWeight="Bold" VerticalAlignment="Center" MinWidth="40" />
-                <Border Width="1" Margin="9,2" Background="{DynamicResource Theme.Ov.33}" />
-                <TextBlock x:Name="CompactFpsLabel" Text="FPS" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,5,0" />
-                <TextBlock x:Name="CompactFps" FontWeight="Bold" VerticalAlignment="Center" MinWidth="26" />
+                <StackPanel x:Name="CompactCells" Orientation="Horizontal" />
                 <!-- Back to the full widget: two arrows pointing out. -->
                 <Button Style="{StaticResource WidgetToolButton}" Padding="4,1" Margin="8,0,-4,0"
                         VerticalAlignment="Center"

@@ -503,6 +503,21 @@ public sealed class FpsOverlayWindow : Window
         private readonly List<(FormattedText Text, FormattedText Shadow, Point At)> _texts = new();
         private readonly List<Rect> _dividers = new();
         private readonly List<(Rect Track, Rect Fill, Brush Brush)> _bars = new();
+
+        // Kept between redraws: the FPS decimal changes on nearly every
+        // update over a game, and each redraw made the labels, their shadows
+        // and the fixed "widest" texts again although none of them can change
+        // until the font, size or DPI does. Dropped when one of those changes.
+        private (FontFamily Family, double Size, double PixelsPerDip)? _cachedFor;
+        private readonly Dictionary<(string Text, Brush Brush), FormattedText> _labels = new();
+        private readonly Dictionary<(string Text, double Size, bool SmallDecimals), double> _widest = new();
+
+        /// <summary>
+        /// The dimmed copy of each brush the small decimals are drawn in, made
+        /// once per brush rather than cloned and frozen on every redraw. Weak,
+        /// so a theme brush replaced by a colour change isn't kept alive here.
+        /// </summary>
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Brush, Brush> Dimmed = new();
         private Size _size;
         private double _radius;
         private double _glowHeight;
@@ -516,6 +531,15 @@ public sealed class FpsOverlayWindow : Window
             _bars.Clear();
 
             var bold = new Typeface(family, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+
+            // The cached texts were measured for one font, size and DPI.
+            var style = (family, size, pixelsPerDip);
+            if (_cachedFor != style)
+            {
+                _cachedFor = style;
+                _labels.Clear();
+                _widest.Clear();
+            }
 
             // Everything in proportion to the text, so the size setting scales
             // the whole strip and not just the letters inside a fixed box.
@@ -557,14 +581,13 @@ public sealed class FpsOverlayWindow : Window
                 // the larger FPS doesn't drag its own label up with it.
                 // Bold labels (were semi-bold): at the smaller size the thinner
                 // strokes of a semi-bold faded into the panel.
-                var label = Text(part.Label, bold, size * 0.68, part.LabelBrush, pixelsPerDip);
+                var label = Label(part.Label, bold, size * 0.68, part.LabelBrush, pixelsPerDip);
                 var value = Value(part.Value, bold, valueSize, part.ValueBrush, pixelsPerDip, part.SmallDecimals);
-                double room = Math.Max(value.Width, Value(part.Widest, bold, valueSize, part.ValueBrush, pixelsPerDip,
-                                                          part.SmallDecimals).Width);
+                double room = Math.Max(value.Width, Widest(part.Widest, bold, valueSize, pixelsPerDip, part.SmallDecimals));
 
                 // Baselines lined up: the label's smaller text would otherwise
                 // sit high, its top level with the value's.
-                line.Add((label, Text(part.Label, bold, size * 0.68, ShadowBrush, pixelsPerDip), x));
+                line.Add((label, Label(part.Label, bold, size * 0.68, ShadowBrush, pixelsPerDip), x));
                 x += label.Width + labelGap;
                 line.Add((value, Value(part.Value, bold, valueSize, ShadowBrush, pixelsPerDip, part.SmallDecimals),
                           x + room - value.Width));   // right-aligned in its room, so digits stay put
@@ -669,10 +692,35 @@ public sealed class FpsOverlayWindow : Window
                    typeface, size, brush, pixelsPerDip);
 
         /// <summary>
+        /// A label or its shadow, made once per font, size and DPI - see
+        /// <see cref="_cachedFor"/>. Safe to hand out again: a FormattedText
+        /// that isn't changed can be drawn any number of times.
+        /// </summary>
+        private FormattedText Label(string text, Typeface typeface, double size, Brush brush, double pixelsPerDip)
+        {
+            if (!_labels.TryGetValue((text, brush), out var label))
+                _labels[(text, brush)] = label = Text(text, typeface, size, brush, pixelsPerDip);
+            return label;
+        }
+
+        /// <summary>
+        /// The width of a part's "widest" text ("000.0", "100%") - only ever
+        /// measured, never drawn, so only the number is kept.
+        /// </summary>
+        private double Widest(string text, Typeface typeface, double size, double pixelsPerDip, bool smallDecimals)
+        {
+            if (!_widest.TryGetValue((text, size, smallDecimals), out double width))
+                _widest[(text, size, smallDecimals)] = width =
+                    Value(text, typeface, size, ShadowBrush, pixelsPerDip, smallDecimals).Width;
+            return width;
+        }
+
+        /// <summary>
         /// A value whose decimals ("120.4" -> ".4") are drawn at two-thirds
         /// size and dimmed: the decimal was asked for so small changes show,
         /// but at full size it made the figure as loud as it was long. The
         /// shadow copy is built the same way so it stays under its digits.
+        /// The dimmed brush comes from <see cref="Dimmed"/>, made once per brush.
         /// </summary>
         private static FormattedText Value(string text, Typeface typeface, double size, Brush brush,
                                            double pixelsPerDip, bool smallDecimals)
@@ -682,9 +730,13 @@ public sealed class FpsOverlayWindow : Window
             if (dot < 0)
                 return formatted;
 
-            var dim = brush.CloneCurrentValue();
-            dim.Opacity *= 0.6;
-            dim.Freeze();
+            var dim = Dimmed.GetValue(brush, original =>
+            {
+                var copy = original.CloneCurrentValue();
+                copy.Opacity *= 0.6;
+                copy.Freeze();
+                return copy;
+            });
 
             formatted.SetFontSize(size * 0.66, dot, text.Length - dot);
             formatted.SetForegroundBrush(dim, dot, text.Length - dot);
