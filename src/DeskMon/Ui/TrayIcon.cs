@@ -17,6 +17,7 @@ public sealed class TrayIcon : IDisposable
     private readonly Forms.ToolStripMenuItem _showWidget;
     private readonly Forms.ToolStripMenuItem _alwaysOnTop;
     private readonly Forms.ToolStripMenuItem _locked;
+    private readonly Forms.ToolStripMenuItem _compact;
     private Drawing.Icon? _generatedIcon;
 
     public TrayIcon(string tooltip)
@@ -49,6 +50,9 @@ public sealed class TrayIcon : IDisposable
 
         _alwaysOnTop = AddTick(menu, "Always on top", on => SetAlwaysOnTop?.Invoke(on));
         _locked = AddTick(menu, "Lock position", on => SetLocked?.Invoke(on));
+        // Here too, not only on the widget: a widget hidden to the tray can
+        // be set to come back compact without showing it full first.
+        _compact = AddTick(menu, "Compact mode", on => SetCompact?.Invoke(on));
         Add(menu, "Reset peaks", () => ResetPeaks?.Invoke());
         menu.Items.Add(new Forms.ToolStripSeparator());
 
@@ -59,6 +63,7 @@ public sealed class TrayIcon : IDisposable
         {
             _alwaysOnTop.Checked = IsAlwaysOnTop?.Invoke() ?? false;
             _locked.Checked = IsLocked?.Invoke() ?? false;
+            _compact.Checked = IsCompact?.Invoke() ?? false;
         };
 
         Add(menu, "Hardware info", () => OpenHardware?.Invoke());
@@ -179,11 +184,13 @@ public sealed class TrayIcon : IDisposable
     /// <summary>The new state, after the click.</summary>
     public event Action<bool>? SetAlwaysOnTop;
     public event Action<bool>? SetLocked;
+    public event Action<bool>? SetCompact;
     public event Action? ResetPeaks;
 
     /// <summary>Asked each time the menu opens, for the ticks.</summary>
     public Func<bool>? IsAlwaysOnTop { get; set; }
     public Func<bool>? IsLocked { get; set; }
+    public Func<bool>? IsCompact { get; set; }
     public event Action? OpenHardware;
     public event Action? OpenVersions;
     public event Action? OpenSessions;

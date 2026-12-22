@@ -101,6 +101,11 @@ public sealed class AppSettings
     public bool AlwaysOnTop { get; set; } = true;
     /// <summary>Ignore mouse clicks entirely, so the widget can't be grabbed or hit.</summary>
     public bool Locked { get; set; }
+    /// <summary>
+    /// The widget shrunk to one line - CPU load, CPU temperature and FPS - by
+    /// its compact key. Kept so it comes back the way it was left.
+    /// </summary>
+    public bool CompactMode { get; set; }
     public double Opacity { get; set; } = 0.88;
 
     /// <summary>
@@ -1016,6 +1021,7 @@ public sealed class AppSettings
     {
         nameof(Left), nameof(Top),
         nameof(AlwaysOnTop), nameof(Locked),
+        nameof(CompactMode),   // flipped by the widget's compact key
         nameof(ShowFpsOverlay),   // flipped by its hotkey
         nameof(CollapsedSections), nameof(SectionOrder), nameof(ExpandedMetrics),
         nameof(CollapsedSectionsInGame), nameof(UpdateAnnounced), nameof(SessionsGame), nameof(ToolsOffered),

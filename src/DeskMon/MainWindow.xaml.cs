@@ -389,6 +389,11 @@ public partial class MainWindow : Window
         BuildRows();
         RowsHost.ItemsSource = _visibleItems;
 
+        // After BuildRows, so the strip can find the rows it copies. Not
+        // saved again: this is only putting back what settings.json says.
+        if (_settings.CompactMode)
+            SetCompact(true, save: false);
+
         _timer.Interval = TimeSpan.FromMilliseconds(Math.Max(100, _settings.IntervalMs));
         _timer.Tick += OnTick;
         _relayout.Tick += (_, _) => OnSettingsSettled();
@@ -719,6 +724,9 @@ public partial class MainWindow : Window
         _tray.ResetPeaks += ResetPeaks;
         _tray.IsAlwaysOnTop = () => _settings.AlwaysOnTop;
         _tray.IsLocked = () => _settings.Locked;
+        // A lambda, as SetCompact's save flag has no place in the event.
+        _tray.SetCompact += on => SetCompact(on);
+        _tray.IsCompact = () => _compact;
         _tray.OpenHardware += () => _ = ShowHardwareAsync();
         // Through Open, like the toolbar and menu, so a window that can't be
         // made says so rather than counting towards a crash.
@@ -1045,7 +1053,10 @@ public partial class MainWindow : Window
         // Side by side, folding a section is how the strip is made narrower,
         // so the width is left to follow the columns. Still redrawn, as the
         // callers expect: the first one has just added the detail rows.
-        if (Horizontal)
+        // Compact too: with the sections hidden the measure below would pin
+        // the full widget to the strip's width, and it would come back
+        // clipped. Leaving compact mode measures it then - see SetCompact.
+        if (Horizontal || _compact)
         {
             RefreshVisibleItems(refit: true);
             return;
@@ -1619,6 +1630,9 @@ public partial class MainWindow : Window
 
                 foreach (var row in _rows)
                     row.Apply(snapshot);
+
+                // After the rows, as the strip copies what they now show.
+                UpdateCompact();
 
                 if (_detailsBuilt && _rows.Exists(row => row.DetailsChanged))
                     RebuildDetailRows(snapshot);

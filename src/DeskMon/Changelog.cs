@@ -39,6 +39,9 @@ public static class Changelog
 
     public static readonly Release[] Releases =
     {
+        new("1.88.0", "2026-12-22",
+            "Widget: a compact mode - the new key beside hide shrinks the widget to one line of CPU and RAM load, CPU and GPU temperature and FPS, and the key on the strip brings the full widget back; also a Compact mode tick in the right-click and tray menus, and remembered after a restart"),
+
         new("1.87.0", "2026-12-17",
             "FPS: the in-game overlay is smaller and easier to read - white figures with small dimmed decimals, bold labels, thin CPU and GPU load bars, and a violet-blue-orange glow line along the bottom in place of the left stripe"),
 

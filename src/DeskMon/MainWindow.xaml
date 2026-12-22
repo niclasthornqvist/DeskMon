@@ -459,6 +459,8 @@
                           Click="MenuOnTop_Click" />
                 <MenuItem x:Name="MenuLocked" Header="Lock position" IsCheckable="True"
                           Click="MenuLocked_Click" />
+                <MenuItem x:Name="MenuCompact" Header="Compact mode" IsCheckable="True"
+                          Click="MenuCompact_Click" />
                 <MenuItem Header="Reset peaks" Click="MenuResetPeaks_Click" />
                 <Separator />
                 <MenuItem Header="Hardware info" Click="MenuHardware_Click" />
@@ -487,7 +489,8 @@
                  WidgetToolToggle), and a box poking out past the section
                  titles below looked misplaced, where the label text lining up
                  with them was only right while the buttons were flat. -->
-            <Grid DockPanel.Dock="Top" Margin="0,-2,0,3">
+            <!-- Named so compact mode can fold it away - see MainWindow.Compact. -->
+            <Grid x:Name="Toolbar" DockPanel.Dock="Top" Margin="0,-2,0,3">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -751,6 +754,17 @@
                          as two more of the HW/LOG row. The glyphs' look is in
                          WidgetCornerGlyph; close has its own chrome so it can
                          go red under the mouse - see WidgetCloseChrome. -->
+                    <!-- Compact mode: with the window keys rather than the
+                         labelled row, as it changes the widget's own size the
+                         way a window's restore key does - and a labelled key
+                         would make the toolbar, and so the widget, wider.
+                         Two arrows pointing in: "shrink". -->
+                    <Button Style="{StaticResource WidgetToolButton}" Padding="4,1"
+                            ToolTip="Compact mode&#x0a;A small strip with only CPU and RAM load, CPU and GPU temperature and FPS."
+                            Click="ToolCompact_Click">
+                        <Path Style="{StaticResource WidgetCornerGlyph}"
+                              Data="M1.5,1.5 L5,5 M5,2 V5 H2 M10.5,10.5 L7,7 M7,10 V7 H10" />
+                    </Button>
                     <Button Style="{StaticResource WidgetToolButton}" Padding="4,1"
                             ToolTip="Hide&#x0a;Click the tray icon to bring the widget back."
                             Click="MenuHideWidget_Click">
@@ -776,7 +790,7 @@
                  which reads as shadow on both. Faded out at both ends by the
                  mask, so it never runs hard into the rounded border.
                  Not hit-testable: the panel under it keeps "Drag to move". -->
-            <Grid DockPanel.Dock="Top" Height="6" Margin="-4,0,-4,3" IsHitTestVisible="False">
+            <Grid x:Name="ToolbarDivider" DockPanel.Dock="Top" Height="6" Margin="-4,0,-4,3" IsHitTestVisible="False">
                 <Grid.OpacityMask>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                         <GradientStop Color="#00000000" Offset="0" />
@@ -795,6 +809,40 @@
                     </Border.Background>
                 </Border>
             </Grid>
+
+            <!-- Compact mode: CPU and RAM load, CPU and GPU temperature and FPS on one line, in
+                 place of the toolbar and every section. Plain text filled in
+                 each tick from the full widget's own rows (see UpdateCompact),
+                 so the numbers, colours and smoothing match it exactly and no
+                 second set of readings is kept. The strip has no background,
+                 so dragging anywhere on it still moves the widget. -->
+            <StackPanel x:Name="CompactStrip" DockPanel.Dock="Top" Orientation="Horizontal"
+                        Visibility="Collapsed">
+                <TextBlock x:Name="CompactCpuLabel" Text="CPU" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,5,0" />
+                <TextBlock x:Name="CompactCpu" FontWeight="Bold" VerticalAlignment="Center" MinWidth="34" />
+                <Border Width="1" Margin="9,2" Background="{DynamicResource Theme.Ov.33}" />
+                <TextBlock x:Name="CompactRamLabel" Text="RAM" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,5,0" />
+                <TextBlock x:Name="CompactRam" FontWeight="Bold" VerticalAlignment="Center" MinWidth="34" />
+                <Border Width="1" Margin="9,2" Background="{DynamicResource Theme.Ov.33}" />
+                <!-- One TEMP heading over both, with small CPU and GPU tags:
+                     a second bold "CPU" label would read as the load again. -->
+                <TextBlock x:Name="CompactTempLabel" Text="TEMP" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBlock x:Name="CompactCpuTempLabel" Text="CPU" Opacity="0.75" VerticalAlignment="Center" Margin="0,0,4,0" />
+                <TextBlock x:Name="CompactTemp" FontWeight="Bold" VerticalAlignment="Center" MinWidth="40" />
+                <TextBlock x:Name="CompactGpuTempLabel" Text="GPU" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,4,0" />
+                <TextBlock x:Name="CompactGpuTemp" FontWeight="Bold" VerticalAlignment="Center" MinWidth="40" />
+                <Border Width="1" Margin="9,2" Background="{DynamicResource Theme.Ov.33}" />
+                <TextBlock x:Name="CompactFpsLabel" Text="FPS" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,5,0" />
+                <TextBlock x:Name="CompactFps" FontWeight="Bold" VerticalAlignment="Center" MinWidth="26" />
+                <!-- Back to the full widget: two arrows pointing out. -->
+                <Button Style="{StaticResource WidgetToolButton}" Padding="4,1" Margin="8,0,-4,0"
+                        VerticalAlignment="Center"
+                        ToolTip="Full widget&#x0a;Show every section and the toolbar again."
+                        Click="ToolCompact_Click">
+                    <Path Style="{StaticResource WidgetCornerGlyph}"
+                          Data="M5,5 L1.5,1.5 M1.5,4.5 V1.5 H4.5 M7,7 L10.5,10.5 M10.5,7.5 V10.5 H7.5" />
+                </Button>
+            </StackPanel>
 
             <!-- IsSharedSizeScope: the metric rows' MetricSide columns are one
                  width across the panel - see the MetricRow template. -->
